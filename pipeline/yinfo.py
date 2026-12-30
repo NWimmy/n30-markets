@@ -152,18 +152,26 @@ def run(stocks, etfs, *, budget_s=1800, workers=3):
         except Exception as e:
             return s, e
 
+    tries = {}
     with ThreadPoolExecutor(workers) as ex:
-        for i in range(0, len(queue), workers * 4):
+        i = 0
+        while i < len(queue):
             if time.time() - t0 > budget_s:
                 break
-            for s, rec in ex.map(work, queue[i:i + workers * 4]):
+            batch = queue[i:i + workers * 4]; i += len(batch)
+            limited = False
+            for s, rec in ex.map(work, batch):
                 if isinstance(rec, dict):
                     write_json(OUT_DATA / "i" / f"{safe_name(s)}.json", rec)
                     state[s] = today.isoformat(); done += 1
                 else:
                     fails += 1
-                    if isinstance(rec, Exception) and "Rate" in str(rec):
-                        log("info: rate limited, pausing 60s"); time.sleep(60)
+                    limited |= isinstance(rec, Exception) and "Rate" in str(rec)
+                    tries[s] = tries.get(s, 0) + 1
+                    if tries[s] < 3:  # retry soon, so a rate-limit burst doesn't skip the largest names
+                        queue.insert(min(i + workers * 8, len(queue)), s)
+            if limited:
+                log("info: rate limited, pausing 60s"); time.sleep(60)
             if done and done % 500 < workers * 4:
                 log(f"  info: {done} done, {fails} failed, {int(time.time() - t0)}s")
     write_json(state_path, {"asof": iso_now(), "s": state})
