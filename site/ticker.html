@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticker · N30 Markets</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3MiA3MiI+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIEw2OCw2MCBMNCw2MCBaIiBmaWxsPSIjMkE3OEQ2IiBmaWxsLW9wYWNpdHk9IjAuNCIgc3Ryb2tlPSJub25lIj48L3BhdGg+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyQTc4RDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48L3BhdGg+PC9zdmc+">
+<link rel="stylesheet" href="assets/markets.css">
+<style>
+  .tk-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
+  .tk-price { text-align: right; }
+  .tk-price .big { font-family: var(--mono); font-size: 32px; font-weight: 700; }
+  .tk-price .chg { font-family: var(--mono); font-size: 15px; }
+  .sec-nav { display: flex; gap: 4px; overflow-x: auto; margin: 0 0 18px; position: sticky; top: 52px; z-index: 20; background: var(--page); padding: 8px 0; border-bottom: 1px solid var(--gridline); scrollbar-width: none; }
+  .sec-nav a { font-size: 12.5px; text-decoration: none; color: var(--ink-sec); padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
+  .sec-nav a:hover { background: var(--surface); color: var(--ink); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden; }
+  .stats > div { padding: 10px 14px; border-right: 1px solid var(--gridline); border-bottom: 1px solid var(--gridline); min-width: 0; }
+  .stats .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); font-weight: 600; white-space: nowrap; }
+  .stats .v { font-family: var(--mono); font-size: 15px; font-weight: 600; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stats .v small { font-size: 11px; color: var(--ink-sec); font-weight: 400; display: block; white-space: normal; line-height: 1.3; margin-top: 1px; }
+  .range52 { position: relative; height: 6px; border-radius: 3px; background: var(--gridline); margin-top: 8px; }
+  .range52 i { position: absolute; top: -3px; width: 4px; height: 12px; border-radius: 2px; background: var(--ink); transform: translateX(-2px); }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .chk { font-size: 12px; color: var(--ink-sec); display: inline-flex; gap: 5px; align-items: center; cursor: pointer; user-select: none; }
+  .about { font-size: 13.5px; line-height: 1.6; color: var(--ink-sec); max-height: 7.2em; overflow: hidden; position: relative; }
+  .about.open { max-height: none; }
+  .linkbtn { background: none; border: 0; color: var(--pos); font: inherit; font-size: 12.5px; cursor: pointer; padding: 0; }
+  .score-big { font-family: var(--mono); font-size: 30px; font-weight: 700; }
+  .score-big small { font-size: 14px; color: var(--ink-sec); font-weight: 500; }
+  .parts { display: grid; gap: 7px; margin-top: 10px; }
+  .part { display: grid; grid-template-columns: 1fr 64px; gap: 10px; align-items: center; font-size: 12.5px; }
+  .part .nm small { display: block; color: var(--ink-muted); font-size: 11px; font-family: var(--mono); }
+  .pips { display: flex; gap: 3px; justify-content: flex-end; }
+  .pips i { width: 18px; height: 8px; border-radius: 4px; background: var(--pos-soft); }
+  .pips i.on { background: var(--up); }
+  .check { display: grid; gap: 5px; font-size: 12.5px; margin-top: 10px; }
+  .check div { display: flex; gap: 8px; align-items: center; }
+  .check .ic { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; flex: none; }
+  .check .ic.y { background: var(--up); color: #fff; }
+  .check .ic.n { background: var(--gridline); color: var(--ink-muted); }
+  .zone { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; margin-left: 6px; border: 1px solid var(--border); }
+  .note { font-size: 11.5px; color: var(--ink-muted); line-height: 1.5; margin: 8px 0 0; }
+  .calc { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-sec); align-items: center; margin: 6px 0 10px; }
+  .calc input { width: 64px; font: inherit; font-family: var(--mono); padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--page); color: var(--ink); }
+  .tgt { position: relative; height: 34px; margin: 18px 6px 6px; }
+  .tgt .line { position: absolute; top: 16px; left: 0; right: 0; height: 2px; background: var(--gridline); }
+  .tgt .rng { position: absolute; top: 14px; height: 6px; background: var(--pos-soft); border-radius: 3px; }
+  .tgt .mk { position: absolute; top: 9px; width: 2px; height: 16px; transform: translateX(-1px); }
+  .tgt .lb { position: absolute; top: -10px; font-size: 10.5px; font-family: var(--mono); color: var(--ink-sec); transform: translateX(-50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <main class="wrap" id="main">
+    <div class="page-head">
+      <div class="tk-head">
+        <div>
+          <p class="eyebrow" id="tk-eyebrow">Ticker</p>
+          <h1 id="tk-name">Loading…</h1>
+          <p class="subhead" id="tk-sub"></p>
+        </div>
+        <div class="tk-price"><div class="big" id="tk-px">—</div><div class="chg" id="tk-chg"></div><div class="meta" style="border:0;margin:4px 0 0;padding:0;justify-content:flex-end" id="tk-asof"></div></div>
+      </div>
+    </div>
+    <nav class="sec-nav" id="sec-nav"></nav>
+    <div id="tk-body"></div>
+  </main>
+</div>
+<script src="assets/app.js"></script>
+<script src="assets/charts.js"></script>
+<script src="assets/ticker.js"></script>
+</body>
+</html>

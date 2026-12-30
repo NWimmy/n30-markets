@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markets overview · N30</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3MiA3MiI+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIEw2OCw2MCBMNCw2MCBaIiBmaWxsPSIjMkE3OEQ2IiBmaWxsLW9wYWNpdHk9IjAuNCIgc3Ryb2tlPSJub25lIj48L3BhdGg+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyQTc4RDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48L3BhdGg+PC9zdmc+">
+<link rel="stylesheet" href="assets/markets.css">
+</head>
+<body>
+<div class="viz-root">
+  <main class="wrap">
+    <div class="page-head">
+      <p class="eyebrow">Markets · overview</p>
+      <h1 id="headline">Market overview</h1>
+      <p class="subhead" id="summary">Loading the latest snapshot…</p>
+      <div class="meta" id="meta"></div>
+    </div>
+
+    <div class="tiles" id="us-tiles"></div>
+
+    <div class="card" style="margin-top:18px">
+      <div class="card-head">
+        <div><h2>Other markets</h2><p class="card-sub">Futures, rates, currencies, commodities, crypto and global indexes. The line shows the latest session.</p></div>
+        <div class="seg" id="mkt-tabs"></div>
+      </div>
+      <div id="mkt-table"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>S&amp;P 500 heatmap</h2><p class="card-sub">Each box is one company, sized by market cap and grouped by GICS sector. Color shows today's % change. Click a box to open the ticker.</p></div>
+        <div class="legend-scale" id="heat-legend"></div>
+      </div>
+      <div class="treemap" id="treemap" role="img" aria-label="S&P 500 heatmap"></div>
+      <details style="margin-top:10px"><summary style="font-size:12px;color:var(--ink-sec);cursor:pointer">Table view</summary><div id="heat-table" style="max-height:360px;overflow:auto"></div></details>
+    </div>
+
+    <div class="grid side">
+      <div class="card">
+        <div class="card-head"><div><h2>Sector performance</h2><p class="card-sub">The SPDR sector ETFs, one per GICS sector. Returns are price only, using the latest quote. Click a column header to sort.</p></div></div>
+        <div id="sector-table"></div>
+      </div>
+      <div class="card">
+        <h2>Market breadth</h2>
+        <p class="card-sub" id="breadth-sub">US common stocks above $300M market cap and $1 share price.</p>
+        <div id="breadth"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Industries</h2><p class="card-sub" id="ind-sub"></p></div>
+        <div class="seg" id="ind-tabs"><button data-v="etf" class="on">Industry ETFs: trend</button><button data-v="sub">S&amp;P 1500 sub-industries: today</button></div>
+      </div>
+      <div id="ind-body"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Movers</h2><p class="card-sub">Today's biggest moves among US common stocks.</p></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div class="seg" id="mov-tabs"><button data-v="gain" class="on">Gainers</button><button data-v="lose">Losers</button><button data-v="active">Most active ($ volume)</button></div>
+          <div class="seg" id="mov-size"><button data-v="large" class="on">Over $2B</button><button data-v="all">Over $300M</button></div>
+        </div>
+      </div>
+      <div id="movers"></div>
+    </div>
+
+    <div class="grid three">
+      <div class="card"><h2>Size, style &amp; factors</h2><p class="card-sub">Index and factor ETFs.</p><div id="style-table"></div></div>
+      <div class="card"><h2>Asset classes</h2><p class="card-sub">Bonds, commodities, currency and crypto ETFs.</p><div id="asset-table"></div></div>
+      <div class="card"><h2>Countries &amp; regions</h2><p class="card-sub">US-listed country ETFs, priced in dollars.</p><div id="country-table"></div></div>
+    </div>
+
+    <div class="grid two">
+      <div class="card"><h2>Earnings this week</h2><p class="card-sub">Scheduled reports from companies over $2B market cap.</p><div id="earnings"><p class="empty">Builds after the first nightly run.</p></div></div>
+      <div class="card"><h2>Market headlines</h2><p class="card-sub">Latest market stories from Yahoo Finance.</p><div id="headlines"><p class="empty">Builds after the first nightly run.</p></div></div>
+    </div>
+  </main>
+</div>
+<script src="assets/app.js"></script>
+<script src="assets/overview.js"></script>
+</body>
+</html>

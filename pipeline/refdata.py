@@ -1,0 +1,229 @@
+"""Reference data: universe lists, GICS classification, curated ETF / market-tile groups."""
+from __future__ import annotations
+
+import io
+
+import pandas as pd
+
+from common import OUT_DATA, get, get_json, iso_now, log, num, read_json, rnd, write_json
+
+NASDAQ_STOCKS = "https://api.nasdaq.com/api/screener/stocks?tableonly=true&download=true"
+NASDAQ_ETFS = "https://api.nasdaq.com/api/screener/etf?tableonly=true&download=true"
+MARKET_INFO = "https://api.nasdaq.com/api/market-info"
+
+# ---------------------------------------------------------------- symbol conventions
+# Canonical symbol on the site = dot form (BRK.B). Nasdaq uses BRK/B, Yahoo uses BRK-B.
+
+def from_nasdaq(s: str) -> str:
+    return s.strip().upper().replace("/", ".")
+
+
+def to_yahoo(s: str) -> str:
+    return s.replace(".", "-") if not s.startswith("^") and "=" not in s else s
+
+
+def from_yahoo(s: str) -> str:
+    return s.replace("-", ".") if not s.startswith("^") and "=" not in s and not s.endswith("-USD") else s
+
+
+# ---------------------------------------------------------------- curated groups
+# Market tiles: things Nasdaq's stock/ETF screeners don't cover (indexes, futures, FX, crypto).
+TILES = [
+    # (yahoo symbol, label, group, kind)
+    ("^GSPC", "S&P 500", "US", "index"),
+    ("^IXIC", "Nasdaq", "US", "index"),
+    ("^DJI", "Dow Jones", "US", "index"),
+    ("^RUT", "Russell 2000", "US", "index"),
+    ("^VIX", "VIX", "US", "index"),
+    ("ES=F", "S&P futures", "Futures", "index"),
+    ("NQ=F", "Nasdaq futures", "Futures", "index"),
+    ("YM=F", "Dow futures", "Futures", "index"),
+    ("^IRX", "13-week T-bill", "Rates", "rate"),
+    ("^FVX", "5-year Treasury", "Rates", "rate"),
+    ("^TNX", "10-year Treasury", "Rates", "rate"),
+    ("^TYX", "30-year Treasury", "Rates", "rate"),
+    ("DX-Y.NYB", "US dollar index", "Currencies", "index"),
+    ("EURUSD=X", "EUR / USD", "Currencies", "fx"),
+    ("JPY=X", "USD / JPY", "Currencies", "fx"),
+    ("GBPUSD=X", "GBP / USD", "Currencies", "fx"),
+    ("CNY=X", "USD / CNY", "Currencies", "fx"),
+    ("CL=F", "WTI crude", "Commodities", "price"),
+    ("BZ=F", "Brent crude", "Commodities", "price"),
+    ("NG=F", "Natural gas", "Commodities", "price"),
+    ("GC=F", "Gold", "Commodities", "price"),
+    ("SI=F", "Silver", "Commodities", "price"),
+    ("HG=F", "Copper", "Commodities", "price"),
+    ("ZC=F", "Corn", "Commodities", "price"),
+    ("BTC-USD", "Bitcoin", "Crypto", "price"),
+    ("ETH-USD", "Ethereum", "Crypto", "price"),
+    ("SOL-USD", "Solana", "Crypto", "price"),
+    ("^GSPTSE", "Canada TSX", "Global", "index"),
+    ("^BVSP", "Brazil Bovespa", "Global", "index"),
+    ("^FTSE", "UK FTSE 100", "Global", "index"),
+    ("^GDAXI", "Germany DAX", "Global", "index"),
+    ("^FCHI", "France CAC 40", "Global", "index"),
+    ("^STOXX50E", "Euro Stoxx 50", "Global", "index"),
+    ("^N225", "Japan Nikkei 225", "Global", "index"),
+    ("^HSI", "Hong Kong Hang Seng", "Global", "index"),
+    ("000001.SS", "Shanghai Composite", "Global", "index"),
+    ("^KS11", "Korea KOSPI", "Global", "index"),
+    ("^BSESN", "India Sensex", "Global", "index"),
+    ("^AXJO", "Australia ASX 200", "Global", "index"),
+]
+
+SECTOR_ETFS = [
+    ("XLK", "Technology"), ("XLC", "Communication Services"), ("XLY", "Consumer Discretionary"),
+    ("XLF", "Financials"), ("XLV", "Health Care"), ("XLI", "Industrials"), ("XLP", "Consumer Staples"),
+    ("XLE", "Energy"), ("XLB", "Materials"), ("XLU", "Utilities"), ("XLRE", "Real Estate"),
+]
+# GICS sector name -> SPDR proxy (heatmap and ticker pages link sectors to these)
+GICS_TO_ETF = {
+    "Information Technology": "XLK", "Communication Services": "XLC", "Consumer Discretionary": "XLY",
+    "Financials": "XLF", "Health Care": "XLV", "Industrials": "XLI", "Consumer Staples": "XLP",
+    "Energy": "XLE", "Materials": "XLB", "Utilities": "XLU", "Real Estate": "XLRE",
+}
+
+INDUSTRY_ETFS = [
+    ("SMH", "Semiconductors", "Technology"), ("IGV", "Software", "Technology"),
+    ("CIBR", "Cybersecurity", "Technology"), ("FDN", "Internet", "Technology"),
+    ("BOTZ", "Robotics & AI", "Technology"), ("SOCL", "Social media", "Communication Services"),
+    ("XTL", "Telecom", "Communication Services"), ("PEJ", "Leisure & entertainment", "Consumer Discretionary"),
+    ("XRT", "Retail", "Consumer Discretionary"), ("IBUY", "Online retail", "Consumer Discretionary"),
+    ("ITB", "Homebuilders", "Consumer Discretionary"), ("CARZ", "Autos", "Consumer Discretionary"),
+    ("KBE", "Banks", "Financials"), ("KRE", "Regional banks", "Financials"),
+    ("IAI", "Brokers & exchanges", "Financials"), ("KIE", "Insurance", "Financials"),
+    ("BLOK", "Blockchain", "Financials"), ("XBI", "Biotech", "Health Care"),
+    ("PPH", "Pharma", "Health Care"), ("IHI", "Medical devices", "Health Care"),
+    ("IHF", "Health care providers", "Health Care"), ("ITA", "Aerospace & defense", "Industrials"),
+    ("JETS", "Airlines", "Industrials"), ("IYT", "Transportation", "Industrials"),
+    ("PAVE", "Infrastructure", "Industrials"), ("PBJ", "Food & beverage", "Consumer Staples"),
+    ("XOP", "Oil & gas E&P", "Energy"), ("OIH", "Oil services", "Energy"),
+    ("AMLP", "Pipelines (MLPs)", "Energy"), ("URA", "Uranium", "Energy"),
+    ("TAN", "Solar", "Energy"), ("ICLN", "Clean energy", "Utilities"),
+    ("XME", "Metals & mining", "Materials"), ("GDX", "Gold miners", "Materials"),
+    ("COPX", "Copper miners", "Materials"), ("LIT", "Lithium & batteries", "Materials"),
+    ("MOO", "Agribusiness", "Materials"), ("VNQ", "REITs", "Real Estate"),
+]
+
+STYLE_ETFS = [
+    ("SPY", "S&P 500"), ("RSP", "S&P 500 equal weight"), ("QQQ", "Nasdaq-100"), ("DIA", "Dow 30"),
+    ("MDY", "S&P mid cap 400"), ("IJR", "S&P small cap 600"), ("IWM", "Russell 2000"),
+    ("IWF", "Large growth"), ("IWD", "Large value"), ("MTUM", "Momentum"), ("QUAL", "Quality"),
+    ("USMV", "Low volatility"), ("SCHD", "Dividend payers"), ("VIG", "Dividend growers"),
+]
+
+ASSET_ETFS = [
+    ("SHY", "1-3y Treasuries"), ("IEF", "7-10y Treasuries"), ("TLT", "20y+ Treasuries"),
+    ("TIP", "TIPS"), ("LQD", "Investment-grade corporates"), ("HYG", "High-yield corporates"),
+    ("EMB", "Emerging-market bonds"), ("GLD", "Gold"), ("SLV", "Silver"), ("USO", "Oil"),
+    ("DBC", "Broad commodities"), ("UUP", "US dollar"), ("IBIT", "Bitcoin"),
+]
+
+COUNTRY_ETFS = [
+    ("EFA", "Developed ex-US"), ("EEM", "Emerging markets"), ("VGK", "Europe"), ("EWU", "United Kingdom"),
+    ("EWG", "Germany"), ("EWJ", "Japan"), ("MCHI", "China"), ("EWT", "Taiwan"), ("EWY", "South Korea"),
+    ("INDA", "India"), ("EWZ", "Brazil"), ("EWC", "Canada"), ("EWW", "Mexico"), ("EWA", "Australia"),
+]
+
+
+def curated_etfs():
+    out = [s for s, _ in SECTOR_ETFS] + [s for s, _, _ in INDUSTRY_ETFS] + [s for s, _ in STYLE_ETFS]
+    out += [s for s, _ in ASSET_ETFS] + [s for s, _ in COUNTRY_ETFS]
+    return list(dict.fromkeys(out))
+
+
+# ---------------------------------------------------------------- Nasdaq screeners
+_EXCLUDE_WORDS = (" warrant", " unit", " right", "preferred", " notes ", " notes due", " debenture",
+                  "depositary shares, each representing a 1/", " subordinated", "%")
+
+
+def is_common(name: str, sym: str) -> bool:
+    n = " " + (name or "").lower() + " "
+    if any(w in n for w in _EXCLUDE_WORDS):
+        return False
+    if "^" in sym or "." in sym and sym.split(".")[-1] not in ("A", "B", "C"):
+        return False
+    return True
+
+
+def nasdaq_stocks():
+    rows = get_json(NASDAQ_STOCKS)["data"]["rows"]
+    out = {}
+    for r in rows:
+        sym = from_nasdaq(r["symbol"])
+        if not sym:
+            continue
+        out[sym] = {
+            "n": (r.get("name") or "").replace(" Common Stock", "").replace(" Class A Ordinary Shares", " Class A").strip(),
+            "p": num(r.get("lastsale")), "c": num(r.get("netchange")), "pc": num(r.get("pctchange")),
+            "v": num(r.get("volume")), "m": num(r.get("marketCap")) or None,
+            "ctry": r.get("country") or None, "ipo": r.get("ipoyear") or None,
+            "ind": r.get("industry") or None, "sec": r.get("sector") or None,
+            "common": is_common(r.get("name", ""), sym),
+        }
+    return out
+
+
+def nasdaq_etfs():
+    j = get_json(NASDAQ_ETFS)["data"]
+    rows = j.get("rows") or j["data"]["rows"]
+    out = {}
+    for r in rows:
+        sym = from_nasdaq(r["symbol"])
+        out[sym] = {
+            "n": (r.get("companyName") or "").strip(), "p": num(r.get("lastSalePrice")),
+            "c": num(r.get("netChange")), "pc": rnd(num(r.get("percentageChange")), 3),
+            "r1y": num(r.get("oneYearPercentage")),
+        }
+    return out
+
+
+def market_info():
+    try:
+        return get_json(MARKET_INFO)["data"]
+    except Exception as e:
+        log("market-info failed:", e)
+        return {}
+
+
+# ---------------------------------------------------------------- GICS via Wikipedia
+WIKI = {
+    "sp500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+    "sp400": "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies",
+    "sp600": "https://en.wikipedia.org/wiki/List_of_S%26P_600_companies",
+}
+
+
+def fetch_gics():
+    """S&P 1500 constituents with GICS sector / sub-industry and index membership."""
+    out = {}
+    for idx, url in WIKI.items():
+        try:
+            t = pd.read_html(io.StringIO(get(url).text))[0]
+        except Exception as e:
+            log("GICS fetch failed for", idx, e)
+            continue
+        cols = {c.lower(): c for c in t.columns}
+        sym_c = cols.get("symbol") or cols.get("ticker symbol") or list(t.columns)[0]
+        name_c = cols.get("security") or cols.get("company")
+        for _, r in t.iterrows():
+            sym = str(r[sym_c]).strip().upper().replace("/", ".")
+            out[sym] = {
+                "idx": idx, "n": str(r[name_c]) if name_c else None,
+                "sec": str(r.get(cols.get("gics sector", ""), "")) or None,
+                "sub": str(r.get(cols.get("gics sub-industry", ""), "")) or None,
+                "hq": str(r.get(cols.get("headquarters location", ""), "")) or None,
+            }
+    return out
+
+
+def gics(refresh=False):
+    path = OUT_DATA / "ref" / "gics.json"
+    cached = read_json(path)
+    if cached and not refresh:
+        return cached["c"]
+    data = fetch_gics()
+    if len(data) > 1000:
+        write_json(path, {"asof": iso_now(), "c": data})
+        return data
+    return cached["c"] if cached else data

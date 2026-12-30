@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macro dashboard · N30 Markets</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3MiA3MiI+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIEw2OCw2MCBMNCw2MCBaIiBmaWxsPSIjMkE3OEQ2IiBmaWxsLW9wYWNpdHk9IjAuNCIgc3Ryb2tlPSJub25lIj48L3BhdGg+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyQTc4RDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48L3BhdGg+PC9zdmc+">
+<link rel="stylesheet" href="assets/markets.css">
+<style>
+  .mgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 1000px) { .mgrid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { .mgrid { grid-template-columns: 1fr; } }
+  .mc { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px 8px; min-width: 0; }
+  .mc .t { font-size: 12.5px; font-weight: 600; }
+  .mc .v { font-family: var(--mono); font-size: 20px; font-weight: 600; margin-top: 4px; }
+  .mc .v small { font-size: 11px; color: var(--ink-sec); font-weight: 400; margin-left: 4px; }
+  .mc .d { font-family: var(--mono); font-size: 11.5px; color: var(--ink-sec); margin-top: 1px; }
+  .grp-title { font-size: 12px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-muted); margin: 26px 0 10px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <main class="wrap">
+    <div class="page-head">
+      <p class="eyebrow">Markets · macro</p>
+      <h1>Macro dashboard</h1>
+      <p class="subhead">Rates, inflation, jobs, growth, money and credit, and recession signals from the Federal Reserve Bank of St. Louis (FRED). Gray bands mark NBER recessions. Data refreshes nightly; most series are monthly or weekly and arrive with a lag.</p>
+      <div class="meta" id="meta"></div>
+    </div>
+    <div class="grid side">
+      <div class="card"><div class="card-head"><div><h2>Treasury yield curve</h2><p class="card-sub">Yield by maturity now, a month ago and a year ago. When short rates sit above long rates (an inversion), recessions have often followed.</p></div></div><div id="curve"></div></div>
+      <div class="card"><h2>Key readings</h2><p class="card-sub">Latest value of each headline series.</p><div id="keys"></div></div>
+    </div>
+    <div class="fbar" style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;flex-wrap:wrap;gap:10px">
+      <div class="seg" id="range"><button data-v="2">2Y</button><button data-v="5" class="on">5Y</button><button data-v="10">10Y</button><button data-v="20">20Y</button><button data-v="99">Max</button></div>
+    </div>
+    <div id="groups"></div>
+  </main>
+</div>
+<script src="assets/app.js"></script>
+<script src="assets/charts.js"></script>
+<script>
+(async function () {
+  const N = window.N30, C = window.N30C; N.topbar("macro.html"); N.footer();
+  const $ = (id) => document.getElementById(id);
+  let M;
+  try { M = await N.data("macro.json"); } catch (e) { $("groups").innerHTML = '<p class="empty">Macro data builds after the first nightly run.</p>'; return; }
+  $("meta").innerHTML = `<span>Built ${N.timeET(M.asof)}</span><span>Source: FRED, Federal Reserve Bank of St. Louis</span>`;
+  const S = M.series, toT = (d) => Date.parse(d + "T00:00:00Z");
+  // recession shading
+  const shade = [];
+  if (S.USREC) { let st = null; S.USREC.t.forEach((d, i) => { const v = S.USREC.v[i]; if (v >= 1 && st === null) st = toT(d); if (v < 1 && st !== null) { shade.push({ t0: st, t1: toT(d) }); st = null; } }); if (st !== null) shade.push({ t0: st, t1: Date.now() }); }
+  const fmtV = (s, v) => (!N.isNum(v) ? "—" : s.u === "claims" ? N.fmtBig(v, 0) : s.u === "$M" ? N.fmtMoney(v * 1e6, 2) : s.u.startsWith("K") ? N.fmtNum(v, 0) + "K" : s.u === "index" ? v.toFixed(1) : v.toFixed(2) + (s.u.startsWith("%") ? "%" : s.u === "pts" ? "" : ""));
+  // curve
+  const mats = Object.keys(M.curve);
+  if (mats.length) {
+    const xs = { "1M": 1 / 12, "3M": 0.25, "6M": 0.5, "1Y": 1, "2Y": 2, "3Y": 3, "5Y": 5, "7Y": 7, "10Y": 10, "20Y": 20, "30Y": 30 };
+    const box = $("curve"); box.style.position = "relative";
+    const drawCurve = () => {
+      // plot maturities on an evenly spaced axis (labels carry the scale), drawn as dated points to reuse the chart
+      const base = Date.UTC(2000, 0, 1), step = 864e5 * 30;
+      const t = mats.map((m, i) => base + i * step);
+      const ser = [["now", "Now", "var(--s1)"], ["m1", "1 month ago", "var(--s2)"], ["y1", "1 year ago", "var(--s3)"]].map(([k, n, c]) => ({ name: n, t, v: mats.map((m) => M.curve[m][k]), color: c }));
+      C.timeChart(box, ser, { height: 250, yFmt: (v) => v.toFixed(1) + "%", tipFmt: (v) => v.toFixed(2) + "%", dateFmt: (tt) => mats[Math.round((tt - base) / step)] + " maturity" });
+      // replace the date axis labels with maturities
+      const svg = box.querySelector("svg"); svg.querySelectorAll("text").forEach((tx) => { if (tx.getAttribute("text-anchor") === "middle") tx.remove(); });
+      const W = svg.viewBox.baseVal.width, H = svg.viewBox.baseVal.height;
+      mats.forEach((m, i) => { const x = 8 + (i / (mats.length - 1)) * (W - 8 - 56); const tx = document.createElementNS("http://www.w3.org/2000/svg", "text"); tx.setAttribute("x", x); tx.setAttribute("y", H - 6); tx.setAttribute("text-anchor", "middle"); tx.setAttribute("font-size", 10.5); tx.setAttribute("fill", "var(--ink-muted)"); tx.setAttribute("font-family", "var(--mono)"); tx.textContent = m; svg.appendChild(tx); });
+    };
+    drawCurve(); addEventListener("resize", () => setTimeout(drawCurve, 150));
+  }
+  // key readings
+  const keyIds = ["DFF", "DGS10", "T10Y2Y", "CPIAUCSL", "CPILFESL", "UNRATE", "PAYEMS", "A191RL1Q225SBEA", "BAMLH0A0HYM2", "RECPROUSM156N"];
+  N.table($("keys"), [
+    { key: "n", label: "Series", cls: "l name", nosort: true }, { key: "v", label: "Latest", nosort: true }, { key: "d", label: "As of", nosort: true, cls: "muted" },
+  ], keyIds.filter((k) => S[k]).map((k) => { const s = S[k]; return { n: s.n, v: fmtV(s, s.v[s.v.length - 1]), d: s.t[s.t.length - 1] }; }), {});
+  // groups of small multiples
+  const groups = [...new Set(Object.values(S).map((s) => s.g))].filter((g) => g);
+  let years = 5;
+  function draw() {
+    const out = $("groups"); out.textContent = "";
+    const cut = Date.now() - years * 365.25 * 864e5;
+    for (const g of groups) {
+      const ids = Object.keys(S).filter((k) => S[k].g === g && k !== "USREC");
+      if (!ids.length) continue;
+      out.insertAdjacentHTML("beforeend", `<div class="grp-title">${N.esc(g)}</div>`);
+      const grid = document.createElement("div"); grid.className = "mgrid"; out.appendChild(grid);
+      for (const id of ids) {
+        const s = S[id], t = s.t.map(toT), i0 = t.findIndex((x) => x >= cut);
+        const tt = t.slice(i0 < 0 ? 0 : i0), vv = s.v.slice(i0 < 0 ? 0 : i0);
+        const lastV = s.v[s.v.length - 1];
+        // change vs ~1 year earlier
+        const tl = t[t.length - 1], j = t.findIndex((x) => x >= tl - 365 * 864e5), prev = s.v[j];
+        const chg = N.isNum(prev) ? lastV - prev : null;
+        const c = document.createElement("div"); c.className = "mc";
+        c.innerHTML = `<div class="t">${N.esc(s.n)}</div><div class="v">${fmtV(s, lastV)}<small>${N.esc(s.u)}</small></div>
+          <div class="d">${N.esc(s.t[s.t.length - 1])}${N.isNum(chg) ? ` · ${chg > 0 ? "+" : ""}${s.u === "claims" ? N.fmtBig(chg, 0) : s.u === "$M" ? N.fmtMoney(chg * 1e6, 1) : chg.toFixed(2)} vs 1 yr ago` : ""}</div><div class="ch"></div>`;
+        grid.appendChild(c);
+        const zero = vv.some((v) => v < 0) && vv.some((v) => v > 0);
+        C.timeChart(c.querySelector(".ch"), [{ name: s.n, t: tt, v: vv, color: "var(--s1)", area: false }], {
+          height: 130, shade, zeroLine: zero, yFmt: (v) => (Math.abs(v) >= 1000 ? N.fmtBig(v, 0) : v.toFixed(Math.abs(v) < 10 ? 1 : 0)), tipFmt: (v) => fmtV(s, v),
+        });
+      }
+    }
+  }
+  $("range").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; years = +b.dataset.v; $("range").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
+  draw();
+  let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 200); });
+})();
+</script>
+</body>
+</html>

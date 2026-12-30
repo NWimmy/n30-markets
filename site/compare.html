@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare · N30 Markets</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3MiA3MiI+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIEw2OCw2MCBMNCw2MCBaIiBmaWxsPSIjMkE3OEQ2IiBmaWxsLW9wYWNpdHk9IjAuNCIgc3Ryb2tlPSJub25lIj48L3BhdGg+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyQTc4RDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48L3BhdGg+PC9zdmc+">
+<link rel="stylesheet" href="assets/markets.css">
+<style>
+  .picker { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tchip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px 5px 10px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); font-family: var(--mono); font-size: 13px; font-weight: 600; }
+  .tchip .key { width: 14px; height: 0; border-top: 2px solid; }
+  .tchip button { background: none; border: 0; color: var(--ink-muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
+  .tchip button:hover { color: var(--neg); }
+  .add-wrap { position: relative; }
+  .add-wrap input { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 16px; border: 1px dashed var(--baseline); background: transparent; color: var(--ink); width: 200px; outline: none; }
+  .add-wrap input:focus { border-color: var(--pos); border-style: solid; }
+  .add-wrap .search-results { min-width: 280px; }
+  table.data td.best { font-weight: 700; }
+  table.data td.best::after { content: " ●"; color: var(--good); font-size: 8px; vertical-align: 2px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <main class="wrap">
+    <div class="page-head">
+      <p class="eyebrow">Markets · compare</p>
+      <h1>Compare tickers</h1>
+      <p class="subhead">Put up to four stocks or ETFs side by side: indexed price performance, then valuation, profitability, growth, dividends and quality.</p>
+      <div class="meta"><div class="picker" id="picker"></div></div>
+    </div>
+    <div id="out"></div>
+  </main>
+</div>
+<script src="assets/app.js"></script>
+<script src="assets/charts.js"></script>
+<script src="assets/compare.js"></script>
+</body>
+</html>

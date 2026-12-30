@@ -1,0 +1,50 @@
+# Nightly data build -> gh-pages branch of this repo (served at https://nwimmy.github.io/n30-markets/).
+# The gh-pages branch is both the published site and the pipeline's cache: each run checks it out,
+# refreshes what's due, and replaces it with a single new commit (no history, so the repo stays small).
+name: nightly-data
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"   # 5:30pm EST / 6:30pm EDT, after the close
+    - cron: "0 14 * * 6"      # Saturday catch-up with bigger budgets
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma-separated steps (blank = all): gics,earnings,macro,history,info,sec,news,compose"
+        required: false
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: nightly-data
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out published data (cache)
+        run: |
+          git clone --depth 1 --branch gh-pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data \
+            || (mkdir data && cd data && git init -b gh-pages && git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git")
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Build
+        env:
+          N30_OUT_DATA: ${{ github.workspace }}/data
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          cd pipeline
+          if [ "$(date -u +%u)" = "6" ]; then BUDGET="--info-budget 7200 --sec-budget 5400 --hist-full 6000"; else BUDGET=""; fi
+          ONLY="${{ github.event.inputs.only }}"
+          python nightly.py ${ONLY:+--only $ONLY} $BUDGET
+      - name: Publish
+        run: |
+          cd data
+          touch .nojekyll
+          git config user.name "n30-bot"; git config user.email "n30-bot@users.noreply.github.com"
+          git checkout --orphan publish
+          git add -A
+          git commit -q -m "Nightly data $(date -u +%F)"
+          git push -f origin publish:gh-pages

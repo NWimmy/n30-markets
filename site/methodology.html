@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Methodology · N30 Markets</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3MiA3MiI+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIEw2OCw2MCBMNCw2MCBaIiBmaWxsPSIjMkE3OEQ2IiBmaWxsLW9wYWNpdHk9IjAuNCIgc3Ryb2tlPSJub25lIj48L3BhdGg+PHBhdGggZD0iTTQsNjAgQzE0LDU5IDIwLDU1IDI2LDQ0IEMzMCwzNiAzMiwxMCAzNiwxMCBDNDAsMTAgNDIsMzYgNDYsNDQgQzUyLDU1IDU4LDU5IDY4LDYwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyQTc4RDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48L3BhdGg+PC9zdmc+">
+<link rel="stylesheet" href="assets/markets.css">
+<style>
+  .doc { max-width: 780px; }
+  .doc h2 { font-size: 18px; margin: 34px 0 8px; }
+  .doc h3 { font-size: 14.5px; margin: 20px 0 6px; }
+  .doc p, .doc li { font-size: 14px; line-height: 1.65; color: var(--ink-sec); }
+  .doc p b, .doc li b { color: var(--ink); }
+  .doc ul { padding-left: 20px; }
+  .doc code { font-family: var(--mono); font-size: 12.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+  .doc table.data { margin: 8px 0 4px; }
+  .doc table.data td { white-space: normal; font-family: var(--sans); font-size: 13px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+  .toc a { color: var(--pos); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <main class="wrap">
+    <div class="page-head">
+      <p class="eyebrow">Markets · methodology</p>
+      <h1>How N30 Markets is built</h1>
+      <p class="subhead">Where every number comes from, how often it updates, and how the scores are calculated. Independent research shared for interest. <b>Not investment advice.</b></p>
+      <div class="meta toc"><a href="#sources">Data &amp; refresh</a><a href="#coverage">Coverage</a><a href="#defs">Definitions</a><a href="#moat">Moat indicators</a><a href="#fscore">F-score</a><a href="#zscore">Z-score</a><a href="#dcf">Reverse DCF</a><a href="#limits">Limitations</a></div>
+    </div>
+    <div class="doc">
+      <h2 id="sources">Data sources and refresh schedule</h2>
+      <table class="data">
+        <thead><tr><th class="l">What</th><th class="l">Source</th><th class="l">How often</th></tr></thead>
+        <tbody>
+          <tr><td class="l">Prices, % change, volume and market cap for every US stock and ETF; market breadth; movers; the heatmap</td><td class="l">Nasdaq's public stock and ETF screeners</td><td class="l">About every 15 minutes during US trading hours (9:30am–4pm ET), plus one final run after the close</td></tr>
+          <tr><td class="l">Indexes, futures, Treasury yields, currencies, commodities, crypto</td><td class="l">Yahoo Finance (via the open-source <code>yfinance</code> library)</td><td class="l">With each intraday run</td></tr>
+          <tr><td class="l">Price history, dividends, splits</td><td class="l">Yahoo Finance</td><td class="l">Nightly. Every symbol gets the latest month each night, and a rolling batch gets a full-history rebuild (splits are caught automatically).</td></tr>
+          <tr><td class="l">Financial statements (revenue, profit, cash flow, balance sheet, share counts)</td><td class="l">SEC EDGAR XBRL company facts, straight from 10-K, 10-Q and 20-F filings</td><td class="l">Rolling nightly. Every company refreshes about weekly, and companies that just reported move to the front of the queue.</td></tr>
+          <tr><td class="l">Valuation ratios, analyst targets, ownership, short interest, insider trades, fund facts and holdings</td><td class="l">Yahoo Finance</td><td class="l">Rolling nightly. Large caps refresh every day or two, smaller names about every 4–5 days.</td></tr>
+          <tr><td class="l">Earnings calendar</td><td class="l">Nasdaq</td><td class="l">Nightly, for the next two weeks</td></tr>
+          <tr><td class="l">Sector and industry classification</td><td class="l">GICS, via the S&amp;P 500 / 400 / 600 constituent lists (Wikipedia). Other stocks use Yahoo's sector mapped to GICS names.</td><td class="l">Weekly</td></tr>
+          <tr><td class="l">Macro series and yield curve</td><td class="l">FRED (Federal Reserve Bank of St. Louis)</td><td class="l">Nightly</td></tr>
+          <tr><td class="l">Headlines</td><td class="l">Yahoo Finance RSS</td><td class="l">Market headlines intraday; company headlines nightly for the ~1,200 largest companies</td></tr>
+        </tbody>
+      </table>
+      <p>Everything runs on free, public data and free GitHub Actions. The pages are static files on GitHub Pages: they fetch small JSON files and draw everything in your browser. Exchange data is delayed, so the "intraday" numbers can lag the live market by 15+ minutes, and GitHub's scheduler sometimes runs late.</p>
+
+      <h2 id="coverage">Coverage</h2>
+      <p>Roughly <b>6,000 US-listed common stocks</b> (warrants, units, rights and preferred shares excluded) and <b>5,700+ ETFs</b>. Foreign companies that file with the SEC (20-F) are included. Their statements may be in their home currency, which the ticker page labels; ratios that would mix currencies are left blank. Movers and breadth only count stocks above a $300M market cap and a $1 share price, so shell companies and penny stocks don't dominate.</p>
+
+      <h2 id="defs">Definitions</h2>
+      <ul>
+        <li><b>Returns</b> are price returns (dividends not included) from the close on or before the start of the period. Periods longer than a year also show the annualized rate.</li>
+        <li><b>TTM</b> (trailing twelve months) sums the last four reported quarters. A fiscal Q4 is usually only in the annual report, so it's derived as the full year minus the first three quarters.</li>
+        <li><b>Free cash flow</b> = operating cash flow − capital expenditure. <b>FCF yield</b> = TTM free cash flow ÷ market cap.</li>
+        <li><b>ROIC</b> = operating income × (1 − tax rate) ÷ (equity + debt − cash). The tax rate is the company's own effective rate, capped at 0–50%, with 21% as the fallback.</li>
+        <li><b>Per-share history</b> (EPS, dividends per share, share counts) is restated for later stock splits so it lines up with split-adjusted prices.</li>
+        <li><b>Sector percentile</b> = the share of companies in the same GICS sector with a lower value. 50 is the median.</li>
+        <li><b>Volatility</b> is the annualized standard deviation of daily returns over the past year. <b>Beta</b> is measured against the S&amp;P 500 over the same window.</li>
+        <li><b>Dividend streak</b> counts consecutive calendar years in which total dividends per share rose, ending with the last full year.</li>
+      </ul>
+
+      <h2 id="moat">Moat indicators (0–100)</h2>
+      <p>A competitive moat is qualitative: brand, network effects, switching costs, scale, regulation. No number can prove one. What a moat tends to produce is measurable, though: unusually high and steady returns on capital, stable margins, cash generation and growth that lasts. The scorecard awards 0, 1 or 2 points on each of nine tests below, using up to ten years of SEC filings, and scales the total to 0–100. <b>75+ = Strong, 50–74 = Moderate, below 50 = Weak.</b> A company needs at least five years of reported financials to be scored. For banks and insurers, which don't report operating income, return on equity stands in for ROIC.</p>
+      <table class="data">
+        <thead><tr><th class="l">Test</th><th class="l">2 points</th><th class="l">1 point</th></tr></thead>
+        <tbody>
+          <tr><td class="l">Return on invested capital (median)</td><td class="l">≥ 15%</td><td class="l">≥ 10%</td></tr>
+          <tr><td class="l">ROIC consistency (share of years ≥ 10%)</td><td class="l">≥ 80%</td><td class="l">≥ 60%</td></tr>
+          <tr><td class="l">Gross margin level (median)</td><td class="l">≥ 40%</td><td class="l">≥ 25%</td></tr>
+          <tr><td class="l">Gross margin stability (std. dev.)</td><td class="l">≤ 3 pts</td><td class="l">≤ 6 pts</td></tr>
+          <tr><td class="l">Revenue growth durability</td><td class="l">5-yr CAGR ≥ 8% with at most one down year</td><td class="l">5-yr CAGR ≥ 3%</td></tr>
+          <tr><td class="l">Free cash flow conversion</td><td class="l">median FCF ÷ net income ≥ 0.9 and FCF margin ≥ 10%</td><td class="l">FCF positive in ≥ 80% of years</td></tr>
+          <tr><td class="l">Low capital intensity (capex ÷ revenue, median)</td><td class="l">≤ 5%</td><td class="l">≤ 10%</td></tr>
+          <tr><td class="l">Balance sheet strength</td><td class="l">net cash, or net debt ÷ EBITDA ≤ 1</td><td class="l">≤ 3</td></tr>
+          <tr><td class="l">Share count discipline (5-yr change)</td><td class="l">shrinking</td><td class="l">≤ +5%</td></tr>
+        </tbody>
+      </table>
+      <p>Read it as "the financial footprint of an advantage", not a rating. It looks backward, can't see a moat that's eroding, and treats asset-light businesses more kindly than capital-heavy ones that may still have real advantages.</p>
+
+      <h2 id="fscore">Piotroski F-score (0–9)</h2>
+      <p>Joseph Piotroski's nine pass/fail tests (2000), comparing the latest fiscal year with the one before. <b>Profitability:</b> positive net income, positive operating cash flow, rising return on assets, cash flow above net income. <b>Leverage and liquidity:</b> falling long-term debt relative to assets, rising current ratio, no new shares. <b>Efficiency:</b> rising gross margin, rising asset turnover. 8–9 is strong and 0–2 is weak.</p>
+
+      <h2 id="zscore">Altman Z-score</h2>
+      <p>Edward Altman's 1968 bankruptcy-risk formula: Z = 1.2 × working capital ÷ assets + 1.4 × retained earnings ÷ assets + 3.3 × operating income ÷ assets + 0.6 × market cap ÷ liabilities + 1.0 × sales ÷ assets. Above 2.99 is the "safe" zone, 1.81–2.99 the grey zone, and below 1.81 distress. It was built for manufacturers and isn't calculated for financial companies. Asset-light firms often score very high.</p>
+
+      <h2 id="dcf">Reverse DCF</h2>
+      <p>Rather than guessing a fair value, the ticker page asks what the market already assumes. It finds the constant yearly growth in free cash flow over ten years that, discounted at your chosen rate and followed by a terminal value growing at your terminal rate, equals today's enterprise value (market cap + debt − cash). It starts from TTM free cash flow, so it isn't shown for companies with negative free cash flow. Results swing a lot with the inputs: treat it as a sanity check.</p>
+
+      <h2 id="limits">Limitations</h2>
+      <ul>
+        <li>Free data has gaps and errors. XBRL tags differ between companies, so some lines show as "not reported". Yahoo's figures can differ from the filings. When in doubt the SEC filing is the source of truth, and each ticker page links to EDGAR.</li>
+        <li>Fundamentals refresh on a rotation, so a company that just reported may show last quarter's numbers for a few days.</li>
+        <li>Prices are delayed and history is split-adjusted but not dividend-adjusted.</li>
+        <li>Nothing here accounts for your situation, taxes or risk tolerance. <b>This is not investment advice.</b></li>
+      </ul>
+      <p style="margin-top:30px;font-size:12.5px">Part of <a href="/n30/">N30</a>, a collection of personal data projects named after the n ≥ 30 rule of thumb.</p>
+    </div>
+  </main>
+</div>
+<script src="assets/app.js"></script>
+<script>N30.topbar("methodology.html"); N30.footer();</script>
+</body>
+</html>
