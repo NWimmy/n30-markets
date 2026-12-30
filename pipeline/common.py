@@ -26,7 +26,7 @@ ET = ZoneInfo("America/New_York")
 
 # SEC asks automated clients to identify themselves with a contact address. Kept out of the
 # public code on purpose: set SEC_USER_AGENT (a GitHub Actions secret in CI).
-SEC_UA = os.environ.get("SEC_USER_AGENT", "N30 Markets research")
+SEC_UA = os.environ.get("SEC_USER_AGENT") or ""
 
 _session = None
 

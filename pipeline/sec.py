@@ -490,6 +490,9 @@ def moat_scorecard(a, r):
 
 def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8):
     """symbols_by_cap: list of (symbol, market cap) for common stocks."""
+    if "@" not in SEC_UA:
+        log("sec: SEC_USER_AGENT (with a contact email) not set -> skipping SEC fundamentals")
+        return
     m = cik_map()
     if not m:
         return
