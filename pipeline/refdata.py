@@ -1,6 +1,7 @@
 """Reference data: universe lists, GICS classification, curated ETF / market-tile groups."""
 from __future__ import annotations
 
+import time
 import io
 
 import pandas as pd
@@ -227,3 +228,41 @@ def gics(refresh=False):
         write_json(path, {"asof": iso_now(), "c": data})
         return data
     return cached["c"] if cached else data
+
+
+# ---------------------------------------------------------------- live quotes (Yahoo batch)
+# Nasdaq's screener API only refreshes overnight -- all day it returns the PREVIOUS session's
+# close (found 2026-12-31: NVDA 136.67 = Dec 30's close while it traded at 134.85). So the
+# snapshot keeps Nasdaq for the universe/sector/market-cap metadata but takes prices from Yahoo's
+# v7 batch quote endpoint: ~1,000 symbols per request, ~13 requests for the whole market.
+def yahoo_quotes(symbols, chunk=1000):
+    """{canonical symbol: {p, pc, v, m}} for every symbol Yahoo knows. Missing symbols are omitted."""
+    from common import session
+    s = session()
+    s.get("https://fc.yahoo.com", timeout=20)  # sets the consent cookie the crumb needs
+    crumb = s.get("https://query1.finance.yahoo.com/v1/test/getcrumb", timeout=20).text.strip()
+    if not crumb or len(crumb) > 40 or "<" in crumb:
+        raise RuntimeError("Yahoo crumb unavailable")
+    ysyms = [to_yahoo(x) for x in symbols]
+    out = {}
+    for i in range(0, len(ysyms), chunk):
+        part = ysyms[i:i + chunk]
+        for attempt in range(3):
+            r = s.get("https://query1.finance.yahoo.com/v7/finance/quote", timeout=30, params={
+                "symbols": ",".join(part), "crumb": crumb,
+                "fields": "regularMarketPrice,regularMarketChangePercent,regularMarketVolume,marketCap"})
+            if r.status_code == 200:
+                break
+            time.sleep(3 * (attempt + 1))
+        else:
+            continue
+        for q in r.json().get("quoteResponse", {}).get("result", []):
+            p = q.get("regularMarketPrice")
+            if not p:
+                continue
+            out[from_yahoo(q["symbol"])] = {
+                "p": p, "pc": q.get("regularMarketChangePercent"),
+                "v": q.get("regularMarketVolume"), "m": q.get("marketCap"),
+            }
+        time.sleep(0.5)
+    return out

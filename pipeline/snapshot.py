@@ -147,7 +147,11 @@ def ensure_ref():
             log("could not fetch nightly ref", name, e)
 
 
+SESSION_DONE = False  # set when the day's session is over (final snapshot out, or no session today)
+
+
 def build(final_check=True):
+    global SESSION_DONE
     ensure_ref()
     info = R.market_info()
     indicator = info.get("marketIndicator", "")
@@ -156,6 +160,7 @@ def build(final_check=True):
     prev = read_json(OUT_LIVE / "snapshot.json") or {}
     if final_check and not is_open and prev.get("final") and prev.get("trade_date") == trade_date:
         log(f"market {indicator!r}; final snapshot for {trade_date} already published -> skip")
+        SESSION_DONE = indicator != "Pre Market"
         return False
     if final_check and indicator == "Pre Market" and prev.get("final"):
         log("pre-market: keeping the previous session's final snapshot -> skip")
@@ -164,6 +169,32 @@ def build(final_check=True):
     log("fetching Nasdaq screeners")
     stocks = R.nasdaq_stocks()
     etfs = R.nasdaq_etfs()
+    # Live prices from Yahoo (Nasdaq's screener is a day behind -- see refdata.yahoo_quotes).
+    # A symbol Yahoo doesn't return keeps Nasdaq's value; if Yahoo fails outright, skip publishing
+    # rather than put stale prices up under a fresh timestamp.
+    try:
+        live = R.yahoo_quotes(list(stocks) + [e for e in etfs if e not in stocks])
+    except Exception as e:
+        log("Yahoo quotes failed:", e)
+        live = {}
+    if len(live) < 0.5 * len(stocks):
+        log(f"only {len(live)} live quotes -> not publishing a snapshot with stale prices")
+        return False
+    for table in (stocks, etfs):
+        for sym, v in table.items():
+            lq = live.get(sym)
+            if not lq:
+                continue
+            if v.get("m") and v.get("p") and not lq.get("m"):
+                v["m"] = v["m"] * lq["p"] / v["p"]  # keep market cap in step with the live price
+            elif lq.get("m"):
+                v["m"] = lq["m"]
+            v["p"] = lq["p"]
+            if lq.get("pc") is not None:
+                v["pc"] = rnd(lq["pc"], 3)
+            if lq.get("v") is not None:
+                v["v"] = lq["v"]
+    log(f"  live prices for {len(live)} symbols (Yahoo)")
     log(f"  {len(stocks)} stocks, {len(etfs)} ETFs")
     gics = R.gics()
     refs = trailing_refs(R.curated_etfs())
@@ -235,7 +266,11 @@ def build(final_check=True):
 
     snap = {
         "asof": iso_now(), "trade_date": trade_date, "status": indicator,
-        "final": (not is_open) and bool(info.get("isBusinessDay")) and indicator in ("After Hours", "Market Closed"),
+        # Final = closing prices that won't change again today. Not in the first 10 minutes after the
+        # 4pm close (the closing auction can still be settling), but yes on holidays/weekends,
+        # where the data is simply the last session's close.
+        "final": (not is_open) and indicator in ("After Hours", "Market Closed")
+                 and not (indicator == "After Hours" and now_et().hour == 16 and now_et().minute < 10),
         "tiles": tile_rows,
         "sectors": etf_rows(R.SECTOR_ETFS, etfs, refs),
         "industries": etf_rows(R.INDUSTRY_ETFS, etfs, refs, with_parent=True),
@@ -245,6 +280,7 @@ def build(final_check=True):
         "breadth": breadth, "movers": movers, "heatmap": heatmap, "subind": sub_rows,
     }
     write_json(OUT_LIVE / "snapshot.json", snap)
+    SESSION_DONE = snap["final"]
 
     # ---- compact quotes table for every symbol: [price, pct change, volume, market cap(B)]
     q = {s: [v["p"], v["pc"], v["v"], rnd((v["m"] or 0) / 1e9, 3) or None] for s, v in stocks.items() if v["p"]}
@@ -282,3 +318,5 @@ if __name__ == "__main__":
     changed = build(final_check=not force)
     # Tell CI whether there is anything to publish.
     (OUT_LIVE.parent / ".snapshot_changed").write_text("1" if changed else "0")
+    # Tell the all-session loop in CI whether it can stop (see intraday.yml).
+    (OUT_LIVE.parent / ".session_done").write_text("1" if SESSION_DONE else "0")
