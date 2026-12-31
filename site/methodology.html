@@ -34,7 +34,7 @@
       <table class="data">
         <thead><tr><th class="l">What</th><th class="l">Source</th><th class="l">How often</th></tr></thead>
         <tbody>
-          <tr><td class="l">Prices, % change, volume and market cap for every US stock and ETF; market breadth; movers; the heatmap</td><td class="l">Nasdaq's public stock and ETF screeners</td><td class="l">About every 15 minutes during US trading hours (9:30am–4pm ET), plus one final run after the close</td></tr>
+          <tr><td class="l">Prices, % change, volume and market cap for every US stock and ETF; market breadth; movers; the heatmap</td><td class="l">Yahoo Finance batch quotes (the list of US stocks and ETFs, their sectors and market status come from Nasdaq's public screeners)</td><td class="l">About every 15 minutes during US trading hours (9:30am–4pm ET), plus one final run after the close</td></tr>
           <tr><td class="l">Indexes, futures, Treasury yields, currencies, commodities, crypto</td><td class="l">Yahoo Finance (via the open-source <code>yfinance</code> library)</td><td class="l">With each intraday run</td></tr>
           <tr><td class="l">Price history, dividends, splits</td><td class="l">Yahoo Finance</td><td class="l">Nightly. Every symbol gets the latest month each night, and a rolling batch gets a full-history rebuild (splits are caught automatically).</td></tr>
           <tr><td class="l">Financial statements (revenue, profit, cash flow, balance sheet, share counts)</td><td class="l">SEC EDGAR XBRL company facts, straight from 10-K, 10-Q and 20-F filings</td><td class="l">Rolling nightly. Every company refreshes about weekly, and companies that just reported move to the front of the queue.</td></tr>
