@@ -1,10 +1,13 @@
 # Intraday market snapshot -> gh-pages of this repo (https://nwimmy.github.io/n30-live/).
-# Runs every 15 minutes on weekdays; the script itself skips runs outside the session and
-# after the day's final snapshot. Code comes from the public NWimmy/n30-markets repo.
+# Every 15 minutes while the market is open, 9:30am-4:00pm ET, plus one run just after the close
+# for final prices. Cron is UTC and ignores daylight saving, so the window spans both EST and EDT;
+# the script skips publishing before the open and after the day's final snapshot. Code comes from the public NWimmy/n30-markets repo.
 name: intraday-snapshot
 on:
   schedule:
-    - cron: "*/15 13-21 * * 1-5"
+    - cron: "30,45 13 * * 1-5"    # 9:30, 9:45 EDT (skipped in winter: pre-market)
+    - cron: "*/15 14-20 * * 1-5"   # 9:00am-4:45pm EST / 10:00am-4:45pm EDT
+    - cron: "0,15 21 * * 1-5"      # 4:00, 4:15pm EST close (skipped in summer: already final)
   workflow_dispatch:
 permissions:
   contents: write
@@ -33,7 +36,7 @@ jobs:
         run: cd code/pipeline && python snapshot.py
       - name: Publish
         run: |
-          if [ "$(cat .snapshot_changed 2>/dev/null || cat live/../.snapshot_changed 2>/dev/null)" != "1" ]; then echo "nothing new"; exit 0; fi
+          if [ "$(cat "$GITHUB_WORKSPACE/.snapshot_changed" 2>/dev/null)" != "1" ]; then echo "nothing new"; exit 0; fi
           cd live
           touch .nojekyll
           git config user.name "n30-bot"; git config user.email "n30-bot@users.noreply.github.com"
