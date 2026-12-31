@@ -113,7 +113,7 @@
   // ------------------------------------------------------------------ tooltip
   let tipEl;
   function tip() {
-    if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "tip"; tipEl.setAttribute("role", "tooltip"); document.body.appendChild(tipEl); }
+    if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "tip"; tipEl.setAttribute("role", "tooltip"); (document.querySelector(".viz-root") || document.body).appendChild(tipEl); }
     return tipEl;
   }
   /** rows: [{value, label, color?}] or a DOM-building function. Uses textContent for labels. */
