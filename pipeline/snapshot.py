@@ -172,29 +172,10 @@ def build(final_check=True):
     # Live prices from Yahoo (Nasdaq's screener is a day behind -- see refdata.yahoo_quotes).
     # A symbol Yahoo doesn't return keeps Nasdaq's value; if Yahoo fails outright, skip publishing
     # rather than put stale prices up under a fresh timestamp.
-    try:
-        live = R.yahoo_quotes(list(stocks) + [e for e in etfs if e not in stocks])
-    except Exception as e:
-        log("Yahoo quotes failed:", e)
-        live = {}
-    if len(live) < 0.5 * len(stocks):
-        log(f"only {len(live)} live quotes -> not publishing a snapshot with stale prices")
+    n_live = R.apply_live_quotes(stocks, etfs)
+    if n_live < 0.5 * len(stocks):
+        log(f"only {n_live} live quotes -> not publishing a snapshot with stale prices")
         return False
-    for table in (stocks, etfs):
-        for sym, v in table.items():
-            lq = live.get(sym)
-            if not lq:
-                continue
-            if v.get("m") and v.get("p") and not lq.get("m"):
-                v["m"] = v["m"] * lq["p"] / v["p"]  # keep market cap in step with the live price
-            elif lq.get("m"):
-                v["m"] = lq["m"]
-            v["p"] = lq["p"]
-            if lq.get("pc") is not None:
-                v["pc"] = rnd(lq["pc"], 3)
-            if lq.get("v") is not None:
-                v["v"] = lq["v"]
-    log(f"  live prices for {len(live)} symbols (Yahoo)")
     log(f"  {len(stocks)} stocks, {len(etfs)} ETFs")
     gics = R.gics()
     refs = trailing_refs(R.curated_etfs())

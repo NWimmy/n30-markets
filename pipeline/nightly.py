@@ -291,6 +291,7 @@ def main():
     t0 = time.time()
     stocks, etfs = R.nasdaq_stocks(), R.nasdaq_etfs()
     log(f"universe: {len(stocks)} stocks, {len(etfs)} ETFs")
+    R.apply_live_quotes(stocks, etfs)  # Nasdaq's prices are a day behind; see refdata.yahoo_quotes
     if want("gics"):
         meta = read_json(OUT_DATA / "ref" / "gics.json") or {}
         if not meta or meta.get("asof", "")[:10] <= (date.today() - timedelta(days=6)).isoformat():

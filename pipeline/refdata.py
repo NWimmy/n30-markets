@@ -266,3 +266,30 @@ def yahoo_quotes(symbols, chunk=1000):
             }
         time.sleep(0.5)
     return out
+
+
+def apply_live_quotes(stocks, etfs):
+    """Overwrite price / % change / volume / market cap in the Nasdaq tables (in place) with Yahoo's
+    live quotes. Symbols Yahoo doesn't return keep Nasdaq's values. Returns how many were updated
+    (0 if Yahoo failed -- callers decide whether stale prices are acceptable)."""
+    try:
+        live = yahoo_quotes(list(stocks) + [e for e in etfs if e not in stocks])
+    except Exception as e:
+        log("Yahoo quotes failed:", e)
+        return 0
+    for table in (stocks, etfs):
+        for sym, v in table.items():
+            lq = live.get(sym)
+            if not lq:
+                continue
+            if lq.get("m"):
+                v["m"] = lq["m"]
+            elif v.get("m") and v.get("p"):
+                v["m"] = v["m"] * lq["p"] / v["p"]  # keep market cap in step with the live price
+            v["p"] = lq["p"]
+            if lq.get("pc") is not None:
+                v["pc"] = rnd(lq["pc"], 3)
+            if lq.get("v") is not None:
+                v["v"] = lq["v"]
+    log(f"  live prices for {len(live)} symbols (Yahoo)")
+    return len(live)
