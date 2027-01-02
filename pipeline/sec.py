@@ -529,8 +529,8 @@ def recent_filers(since, until):
                     parts = line.split("|")
                     if len(parts) == 5 and parts[0].isdigit() and parts[2] in FINANCIAL_FORMS:
                         out[int(parts[0])] = max(out.get(int(parts[0]), ""), d.isoformat())
-            except Exception as e:  # holidays have no index (404)
-                if "404" not in str(e):
+            except Exception as e:  # holidays have no index (SEC answers 403 or 404)
+                if "404" not in str(e) and "403" not in str(e):
                     log(f"sec: index {d} failed: {str(e)[:80]}")
             time.sleep(0.15)
         d += timedelta(days=1)
@@ -609,12 +609,14 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=
                     log(f"sec: {s} produced no file: {_why_empty(facts)}")
             state[s] = today.isoformat(); done += 1
         except Exception as e:
+            if "404" in str(e):  # no XBRL data at all (many closed-end funds): don't retry nightly
+                state[s] = today.isoformat()
             fails += 1; failed.append(s)
             if only_syms or len(failed) <= 15:
                 log(f"sec: {s} failed: {str(e)[:160]}")
                 if only_syms:
                     import traceback; traceback.print_exc()
-            if "403" in str(e) or "429" in str(e):
+            if "429" in str(e) or ("403" in str(e) and "companyfacts" in str(e)):
                 log("sec: blocked/throttled, stopping:", str(e)[:100]); break
         time.sleep(max(0, 1 / rps - (time.time() - ts)))
         if done and done % 250 == 0:
