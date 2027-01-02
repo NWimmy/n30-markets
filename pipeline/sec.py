@@ -488,8 +488,16 @@ def moat_scorecard(a, r):
     return {"score": score, "label": label, "pts": total, "max": 2 * len(parts), "parts": parts}
 
 
-def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8):
-    """symbols_by_cap: list of (symbol, market cap) for common stocks."""
+def _why_empty(facts):
+    """One-line explanation of why build() produced nothing, for the log."""
+    A, _, _, cur, _ = extract(facts)
+    taxes = {t: len(v) for t, v in facts.items()}
+    last = {k: max(A[k]) for k in ("rev", "ni") if A.get(k)}
+    return f"taxonomies={taxes} cur={cur} annual={sorted(A)[:12]} latest={last}"
+
+
+def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=None):
+    """symbols_by_cap: list of (symbol, market cap) for common stocks. only_syms: debug a few symbols."""
     if "@" not in SEC_UA:
         log("sec: SEC_USER_AGENT (with a contact email) not set -> skipping SEC fundamentals")
         return
@@ -509,6 +517,10 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8):
         boost = 60 if s in recent and age >= 1 else 0
         return -(age + boost + (cap or 0) / 1e13)
     queue = [s for s, _ in sorted(cands, key=prio) if state.get(s) != today.isoformat()]
+    if only_syms:
+        queue = [s for s in only_syms if s in m]
+        log(f"sec: debug run for {queue} (unmapped: {[s for s in only_syms if s not in m]})")
+    empty, failed = [], []
     log(f"sec: {len(cands)} mapped, {len(queue)} due; budget {budget_s}s")
     t0 = time.time(); done = fails = 0
     for s in queue:
@@ -521,13 +533,19 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8):
             rec = build(facts, m[s], ev.get("spl"))
             if rec:
                 write_json(OUT_DATA / "f" / f"{safe_name(s)}.json", rec)
+            else:
+                empty.append(s)
+                if only_syms or len(empty) <= 15:
+                    log(f"sec: {s} produced no file: {_why_empty(facts)}")
             state[s] = today.isoformat(); done += 1
         except Exception as e:
-            fails += 1
+            fails += 1; failed.append(s)
+            if only_syms or len(failed) <= 15:
+                log(f"sec: {s} failed: {str(e)[:160]}")
             if "403" in str(e) or "429" in str(e):
                 log("sec: blocked/throttled, stopping:", str(e)[:100]); break
         time.sleep(max(0, 1 / rps - (time.time() - ts)))
         if done and done % 250 == 0:
             log(f"  sec: {done} done, {fails} failed, {int(time.time() - t0)}s")
     write_json(state_path, {"asof": iso_now(), "s": state})
-    log(f"sec: refreshed {done}, failed {fails}")
+    log(f"sec: refreshed {done}, failed {fails}; no usable data for {len(empty)}: {empty[:40]}")
