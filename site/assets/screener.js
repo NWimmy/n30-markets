@@ -54,14 +54,33 @@
     ["Analyst favorites", { cap: 10e9, f: [["recm", null, 1.8], ["tgtup", 15, null]] }],
   ];
 
+  // Two-stage load: screener_core.json (the default Overview view, ~1/5 the size) first; the full
+  // screener.json only once a filter, another column set, a sort on a non-core column or the CSV
+  // download needs it. Keep CORE_KEYS in step with SCREEN_CORE in pipeline/nightly.py.
+  const CORE_KEYS = new Set(["s", "n", "sec", "ind", "m", "p", "pc", "pe", "dy", "y1", "moat", "idx"]);
+  let state = { sec: "", cap: 0, idx: "", txt: "", f: [], cs: "Overview", sort: "m", dir: -1 };
+  try { if (location.hash.length > 1) state = Object.assign(state, JSON.parse(decodeURIComponent(location.hash.slice(1)))); } catch (e) { /* ignore */ }
+  let isFull = false, fullP = null;
+  const needFull = () => state.cs !== "Overview" || state.f.length > 0 || !CORE_KEYS.has(state.sort);
+
   let raw, cols, rows = [], quotes = null;
   try {
-    [raw, quotes] = await Promise.all([N.data("screener.json"), N.live("quotes.json").catch(() => null)]);
+    const wantFull = needFull();
+    [raw, quotes] = await Promise.all([
+      wantFull ? N.data("screener.json") : N.data("screener_core.json").catch(() => N.data("screener.json")),
+      N.live("quotes.json").catch(() => null)]);
+    isFull = raw.cols.length > CORE_KEYS.size;
   } catch (e) {
     $("results").innerHTML = `<p class="empty">Screener data isn't available yet (${N.esc(e.message)}).</p>`; return;
   }
+  rows = buildRows(raw);
+  function loadFull() {
+    if (!fullP) fullP = N.data("screener.json").then((j) => { raw = j; rows = buildRows(j); isFull = true; });
+    return fullP;
+  }
+  function buildRows(raw) {
   cols = raw.cols;
-  rows = raw.rows.map((a) => {
+  return raw.rows.map((a) => {
     const o = {}; cols.forEach((c, i) => (o[c] = a[i]));
     const q = quotes && quotes.q[o.s];
     if (q) { // refresh price-based fields with the intraday quote
@@ -76,13 +95,12 @@
     o.txt = `${o.s} ${o.n || ""} ${o.ind || ""}`.toLowerCase();
     return o;
   });
+  }
   $("meta").innerHTML = `<span>${N.fmtNum(rows.length, 0)} stocks</span><span>Fundamentals built ${N.timeET(raw.asof)}</span>${quotes ? `<span>Prices ${N.timeET(quotes.asof)}</span>` : ""}`;
   const secs = [...new Set(rows.map((r) => r.sec).filter(Boolean))].sort();
   $("f-sector").insertAdjacentHTML("beforeend", secs.map((s) => `<option>${N.esc(s)}</option>`).join(""));
 
   // ------------------------------------------------------------------ state (mirrored to the URL hash)
-  let state = { sec: "", cap: 0, idx: "", txt: "", f: [], cs: "Overview", sort: "m", dir: -1 };
-  try { if (location.hash.length > 1) state = Object.assign(state, JSON.parse(decodeURIComponent(location.hash.slice(1)))); } catch (e) { /* ignore */ }
   let limit = 100;
 
   const filtersEl = $("filters");
@@ -128,6 +146,11 @@
 
   let current = [];
   function run() {
+    if (!isFull && needFull()) {
+      $("count").textContent = "Loading all metrics…";
+      loadFull().then(run, () => { $("count").textContent = "Couldn't load the full metric set"; });
+      return;
+    }
     const t = state.txt.trim().toLowerCase();
     current = rows.filter((r) => {
       if (state.sec && r.sec !== state.sec) return false;
@@ -155,13 +178,14 @@
     ];
     if (!tcols.some((c) => c.key === state.sort)) { state.sort = "m"; state.dir = -1; }
     const tbl = N.table($("results"), tcols, current, { sortKey: state.sort, sortDir: state.dir, limit,
-      onRender: (el) => { const th = el.querySelector("th.sorted"); if (th) { state.sort = th.dataset.k; state.dir = th.classList.contains("asc") ? 1 : -1; saveHash(); } } });
+      onRender: (el) => { const th = el.querySelector("th.sorted"); if (th) { state.sort = th.dataset.k; state.dir = th.classList.contains("asc") ? 1 : -1; saveHash(); if (!isFull && needFull()) run(); } } });
     $("more").style.display = current.length > limit ? "inline-block" : "none";
     saveHash();
   }
   function saveHash() { history.replaceState(null, "", "#" + encodeURIComponent(JSON.stringify(state))); }
 
-  $("csv").onclick = () => {
+  $("csv").onclick = async () => {
+    if (!isFull) { await loadFull(); run(); }
     const keys = ["s", "n", "sec", "ind", ...Object.keys(M)];
     const esc = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
     const lines = [keys.join(","), ...current.map((r) => keys.map((k) => esc(N.isNum(r[k]) ? +r[k].toFixed(4) : r[k])).join(","))];

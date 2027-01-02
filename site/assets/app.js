@@ -25,6 +25,15 @@
   }
   const live = (f) => load(LIVE + f);
   const data = (f) => load(DATA + f);
+  /** One symbol's live quote from its small per-letter shard (q/A.json ...), falling back to the
+   *  full quotes.json if shards aren't published: {q: [price, %chg, volume, mcap B] | null, asof, status},
+   *  or null if no quote data is available at all. */
+  function liveQuote(sym) {
+    const c = (sym[0] || "").toUpperCase();
+    const shard = c >= "A" && c <= "Z" ? c : "0";
+    return live(`q/${shard}.json`).catch(() => live("quotes.json"))
+      .then((j) => (j ? { q: (j.q && j.q[sym]) || null, asof: j.asof, status: j.status } : null)).catch(() => null);
+  }
   // Mirrors common.safe_name: Windows device names get a trailing underscore.
   const RESERVED = new Set(["CON", "PRN", "AUX", "NUL", ...[...Array(10).keys()].flatMap((i) => ["COM" + i, "LPT" + i])]);
   const fkey = (sym) => {
@@ -233,6 +242,11 @@
     wrap.appendChild(t);
     container.textContent = ""; container.appendChild(wrap);
     let key = sortKey, dir = sortDir;
+    // Phones: a Ticker column followed by a Company/Name column merges into one frozen cell
+    // ("AAPL" over a small "Apple Inc."); the separate name column is hidden by CSS under 640px.
+    const symIdx = cols.findIndex((c) => (c.cls || "").includes("sym"));
+    const mergeName = symIdx >= 0 && cols[symIdx + 1] && (cols[symIdx + 1].cls || "").includes("name") ? cols[symIdx + 1] : null;
+    if (mergeName && !(mergeName.cls || "").includes("name-merge")) mergeName.cls += " name-merge";
     function draw() {
       let rs = rows.slice();
       if (key) {
@@ -252,7 +266,12 @@
       const body = "<tbody>" + (rs.length ? rs.map((r) => "<tr>" + cols.map((c) => {
         const v = c.get ? c.get(r) : r[c.key];
         const style = c.wash ? washBg(v, c.wash) : "";
-        return `<td class="${c.cls || ""}" style="${style}">${c.fmt ? c.fmt(v, r) : esc(v ?? "—")}</td>`;
+        let inner = c.fmt ? c.fmt(v, r) : esc(v ?? "—");
+        if (mergeName && c === cols[symIdx]) {
+          const nm = mergeName.get ? mergeName.get(r) : r[mergeName.key];
+          if (nm) inner += `<span class="sub-name">${esc(nm)}</span>`;
+        }
+        return `<td class="${c.cls || ""}" style="${style}">${inner}</td>`;
       }).join("") + "</tr>").join("") : `<tr><td colspan="${cols.length}" class="empty">No rows</td></tr>`) + "</tbody>";
       t.innerHTML = head + body;
       if (onRender) onRender(t);
@@ -266,6 +285,11 @@
     draw();
     return { el: t, setRows(r) { rows = r; draw(); }, redraw: draw };
   }
+  // Edge shadow on a frozen first column only once its table has actually been scrolled sideways.
+  document.addEventListener("scroll", (e) => {
+    const w = e.target;
+    if (w && w.classList && w.classList.contains("tbl-wrap")) w.classList.toggle("scrolled", w.scrollLeft > 2);
+  }, true);
   const symCell = (v) => `<a class="sym" href="${tickerURL(v)}">${esc(v)}</a>`;
 
   // ------------------------------------------------------------------ small charts (SVG)
@@ -334,7 +358,7 @@
 
   window.N30 = {
     LIVE, DATA, APP, load, live, data, fkey, isNum, fmtNum, fmtPrice, fmtPct, fmtBig, fmtMoney, fmtX, dirClass, chgHTML, esc,
-    timeET, ageMinutes, cssVar, divColor, washBg, showTip, moveTip, hideTip, topbar, footer, table, symCell, sparkline,
+    liveQuote, timeET, ageMinutes, cssVar, divColor, washBg, showTip, moveTip, hideTip, topbar, footer, table, symCell, sparkline,
     divBars, squarify, qs, tickerURL, getUniverse, searchUniverse, pal: () => pal(),
   };
 })();

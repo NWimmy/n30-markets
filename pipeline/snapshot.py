@@ -54,7 +54,7 @@ def tiles():
                     prev = float(c.iloc[-1])
         except KeyError:
             pass
-        ytd_base = c[c.index.year < now_et().year]
+        ytd_base = c[c.index.year < c.index[-1].year]  # latest session's year (see refs_from_closes)
         _, label, group, kind = meta[s]
         ref = lambda n: float(c.iloc[-1 - n]) if len(c) > n else None
         out.append({
@@ -269,6 +269,14 @@ def build(final_check=True):
         if v["p"] and s not in q:
             q[s] = [v["p"], v["pc"], None, None]
     write_json(OUT_LIVE / "quotes.json", {"asof": snap["asof"], "status": indicator, "q": q})
+    # Small per-letter shards (~500 symbols, ~6 KB gzipped) for pages that need one or a few quotes
+    # (ticker, compare) instead of the full ~160 KB table. Key: first letter, "0" for anything else.
+    shards = {}
+    for sym, row in q.items():
+        c = sym[:1].upper()
+        shards.setdefault(c if "A" <= c <= "Z" else "0", {})[sym] = row
+    for c, part in shards.items():
+        write_json(OUT_LIVE / "q" / f"{c}.json", {"asof": snap["asof"], "status": indicator, "q": part})
 
     # ---- market headlines
     try:

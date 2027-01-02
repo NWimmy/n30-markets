@@ -10,12 +10,20 @@
   document.title = sym + " · N30 Markets";
   const k = N.fkey(sym);
   const opt = (p) => p.catch(() => null);
+  // The summary file (s/) says which other files exist ("has"), so an ETF never asks for SEC
+  // financials and small caps never ask for news that was never fetched. Without it (unknown
+  // symbol, older data) every file is tried.
+  const sP = opt(N.data(`s/${k}.json`));
+  const want = (key) => sP.then((S) => (!S || !S.has || S.has[key] ? opt(N.data(`${key}/${k}.json`)) : null));
   const [quotes, S, I, F, NW, H, SPX, snap] = await Promise.all([
-    opt(N.live("quotes.json")), opt(N.data(`s/${k}.json`)), opt(N.data(`i/${k}.json`)), opt(N.data(`f/${k}.json`)),
-    opt(N.data(`n/${k}.json`)), opt(C.loadHistory(sym)), opt(C.loadHistory("^GSPC")), opt(N.live("snapshot.json")),
+    N.liveQuote(sym), sP, want("i"), want("f"), want("n"),
+    opt(C.loadHistory(sym)), opt(C.loadHistory("^GSPC")), opt(N.live("snapshot.json")),
   ]);
-  const q = quotes && quotes.q[sym];
+  const q = quotes && quotes.q;
   const row = (S && S.row) || {};
+  // Valuation fields: the nightly row is refreshed for every stock from batch quotes, the per-company
+  // record (I) only when its rotation comes round -- prefer the row, fall back to I.
+  const V = (k) => (row[k] !== undefined && row[k] !== null ? row[k] : I ? I[k] : null);
   const isETF = !!(S && S.etf) || (I && I.qt === "ETF");
   const hasHist = H && (H.daily.t.length || H.weekly.t.length);
   if (!q && !S && !I && !hasHist) {
@@ -122,8 +130,8 @@
         stat("Volatility", pctOrDash(T.vol), "ann.") + stat("Beta", N.isNum(T.beta) ? T.beta.toFixed(2) : "—") +
         stat("Avg $ volume", N.fmtMoney(T.adv)) + stat("Inception", (I && I.incept) || "—") + range52;
     } else {
-      html = stat("Market cap", N.fmtMoney(mcap)) + stat("P/E (TTM)", N.fmtX(I && I.pe)) + stat("Forward P/E", N.fmtX(I && I.fpe)) +
-        stat("EPS (TTM)", I && N.isNum(I.eps) ? "$" + I.eps.toFixed(2) : "—") + stat("Dividend yield", pctOrDash(I && I.dy, 2)) +
+      html = stat("Market cap", N.fmtMoney(mcap)) + stat("P/E (TTM)", N.fmtX(V("pe"))) + stat("Forward P/E", N.fmtX(V("fpe"))) +
+        stat("EPS (TTM)", I && N.isNum(I.eps) ? "$" + I.eps.toFixed(2) : "—") + stat("Dividend yield", pctOrDash(V("dy"), 2)) +
         stat("Beta (1y)", N.isNum(row.beta) ? row.beta.toFixed(2) : "—") + stat("Volatility", pctOrDash(T.vol), "ann.") +
         stat("Revenue (TTM)", N.fmtMoney(F && F.ttm && F.ttm.rev, 2), F && F.cur && F.cur !== "USD" ? F.cur : "") +
         stat("Next earnings", (I && I.next_earn) || "—") + stat("Avg $ volume", N.fmtMoney(T.adv)) +
@@ -252,9 +260,9 @@
     const s = section("valuation", "Valuation", "Current multiples next to the sector median, with this company's percentile among sector peers. A higher percentile means a higher value than peers, which is cheaper for yields and pricier for multiples.");
     const pct = (S && S.pct) || {}, med = (S && S.secmed) || {};
     const lines = [
-      ["P/E (TTM)", "pe", I && I.pe, "x"], ["Forward P/E", null, I && I.fpe, "x"], ["PEG ratio", null, I && I.peg, "x"],
-      ["Price / sales", "ps", I && I.ps, "x"], ["Price / book", null, I && I.pb, "x"], ["EV / EBITDA", "evebitda", I && I.evebitda, "x"],
-      ["Free cash flow yield", "fcfy", row.fcfy, "%"], ["Dividend yield", "dy", I && I.dy, "%"],
+      ["P/E (TTM)", "pe", V("pe"), "x"], ["Forward P/E", null, V("fpe"), "x"], ["PEG ratio", null, I && I.peg, "x"],
+      ["Price / sales", "ps", V("ps"), "x"], ["Price / book", null, V("pb"), "x"], ["EV / EBITDA", "evebitda", V("evebitda"), "x"],
+      ["Free cash flow yield", "fcfy", row.fcfy, "%"], ["Dividend yield", "dy", V("dy"), "%"],
     ];
     const rows = lines.map(([lab, key, v, u]) => ({ lab, v, u, med: key ? med[key] : null, pct: key ? pct[key] : null }));
     N.table(s.bd, [
@@ -314,8 +322,8 @@
     }
     // earnings yield vs 10-year
     const tnx = snap && snap.tiles.find((t) => t.s === "^TNX");
-    if (I && N.isNum(I.pe) && I.pe > 0 && tnx) {
-      const ey = 100 / I.pe;
+    if (N.isNum(V("pe")) && V("pe") > 0 && tnx) {
+      const ey = 100 / V("pe");
       s.bd.insertAdjacentHTML("beforeend", `<div class="stats" style="margin-top:14px">${stat("Earnings yield", ey.toFixed(2) + "%", "1 ÷ P/E")}${stat("10-year Treasury", tnx.p.toFixed(2) + "%")}${stat("Spread", N.fmtPct(ey - tnx.p, 2).replace("%", " pts"))}</div>`);
     }
   }
@@ -331,7 +339,7 @@
     const fullYs = ys.filter((y) => y < thisY);
     const g5 = fullYs.length > 5 && by[fullYs[fullYs.length - 6]] > 0 ? (Math.pow(by[fullYs[fullYs.length - 1]] / by[fullYs[fullYs.length - 6]], 1 / 5) - 1) * 100 : null;
     const lastDiv = H.ev.div[H.ev.div.length - 1];
-    s.bd.innerHTML = `<div class="stats">${stat("Yield", pctOrDash((I && (I.dy ?? I.yld)), 2))}${stat("Annual rate", I && N.isNum(I.dps) ? "$" + I.dps.toFixed(2) : "—")}
+    s.bd.innerHTML = `<div class="stats">${stat("Yield", pctOrDash(V("dy") ?? (I && I.yld), 2))}${stat("Annual rate", I && N.isNum(I.dps) ? "$" + I.dps.toFixed(2) : "—")}
       ${isETF ? "" : stat("Payout ratio", pctOrDash(I && I.payout, 0))}${stat("Years of increases", N.isNum(row.dstreak) ? row.dstreak : "—", "consecutive")}
       ${stat("5-yr growth", N.isNum(g5) ? N.fmtPct(g5, 1) : "—", "per year")}${stat("Last payment", "$" + lastDiv[1].toFixed(4).replace(/0+$/, "").replace(/\.$/, ""), String(lastDiv[0]).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"))}
       ${I && I.exdiv ? stat("Ex-dividend date", I.exdiv) : ""}</div><div class="cb" style="margin-top:16px"></div>`;

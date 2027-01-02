@@ -258,7 +258,10 @@
   /** Loads daily (3y) + weekly (all) history. Returns {daily:{t,c,v}, weekly:{t,c}, ev}. */
   async function loadHistory(sym) {
     const k = N.fkey(sym), base = `h/${k}/`;
-    const yr = new Date().getFullYear();
+    // Latest year with daily files, published by the nightly build (ref/status.json "hy"); the calendar
+    // year is only a fallback -- it's wrong between New Year's Day and the year's first session.
+    const st = await N.data("ref/status.json").catch(() => null);
+    const yr = (st && st.hy) || new Date().getFullYear();
     const files = [yr - 2, yr - 1, yr].map((y) => N.data(base + `d${y}.json`).catch(() => null));
     const [d0, d1, d2, w, ev] = await Promise.all([...files, N.data(base + "w.json").catch(() => null), N.data(base + "ev.json").catch(() => null)]);
     const daily = { t: [], c: [], v: [] };

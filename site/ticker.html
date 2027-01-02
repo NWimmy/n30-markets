@@ -11,9 +11,11 @@
   .tk-price { text-align: right; }
   .tk-price .big { font-family: var(--mono); font-size: 32px; font-weight: 700; }
   .tk-price .chg { font-family: var(--mono); font-size: 15px; }
-  .sec-nav { display: flex; gap: 4px; overflow-x: auto; margin: 0 0 18px; position: sticky; top: 52px; z-index: 20; background: var(--page); padding: 8px 0; border-bottom: 1px solid var(--gridline); scrollbar-width: none; }
+  .sec-nav { display: flex; gap: 4px; overflow-x: auto; margin: 0 0 18px; position: sticky; top: var(--topbar-h); z-index: 20; background: var(--page); padding: 8px 0; border-bottom: 1px solid var(--gridline); scrollbar-width: none; }
   .sec-nav a { font-size: 12.5px; text-decoration: none; color: var(--ink-sec); padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
   .sec-nav a:hover { background: var(--surface); color: var(--ink); }
+  section[id] { scroll-margin-top: calc(var(--topbar-h) + 52px); }
+  @media (max-width: 640px) { .sec-nav a { padding: 8px 10px; font-size: 13px; } }
   .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden; }
   .stats > div { padding: 10px 14px; border-right: 1px solid var(--gridline); border-bottom: 1px solid var(--gridline); min-width: 0; }
   .stats .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); font-weight: 600; white-space: nowrap; }

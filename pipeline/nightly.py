@@ -155,6 +155,9 @@ SCREEN_COLS = ["s", "n", "sec", "ind", "m", "p", "pe", "fpe", "peg", "ps", "pb",
                "dstreak", "revg", "rev5", "eps5", "gm", "om", "nm", "roe", "roic", "de", "ndebitda", "cr", "beta", "vol",
                "w1", "m1", "m3", "ytd", "y1", "y5", "off52", "rsi", "a200", "short", "inst", "tgtup", "recm", "f", "z",
                "moat", "ctry", "adv", "idx"]
+# Columns the Screener's default ("Overview") view needs -- keep in step with COLSETS.Overview and
+# CORE_KEYS in site/assets/screener.js.
+SCREEN_CORE = ["s", "n", "sec", "ind", "m", "p", "pe", "dy", "y1", "moat", "idx"]
 
 
 def div_streak(sym):
@@ -177,7 +180,35 @@ def div_streak(sym):
     return streak, by
 
 
-def compose(stocks, etfs):
+def _fresh_valuation(i, fq, m):
+    """Price-based fields from tonight's batch quote (fq), falling back to the stored per-company
+    record (i). P/S and EV/EBITDA aren't in the batch quote, so the stored ratios are rescaled by
+    the change in market cap (currency-neutral: works for foreign filers too)."""
+    out = {k: (fq.get(k) if fq else i.get(k)) for k in ("pe", "fpe", "pb", "dy")}
+    old_m = i.get("mcap")
+    scale = m / old_m if m and old_m else None
+    out["ps"] = rnd(i["ps"] * scale, 3) if i.get("ps") is not None and scale else i.get("ps")
+    ev = i.get("ev")
+    if i.get("evebitda") is not None and ev and m and old_m:
+        new_ev = ev + (m - old_m)
+        out["evebitda"] = rnd(i["evebitda"] * new_ev / ev, 3) if new_ev > 0 else None
+    else:
+        out["evebitda"] = i.get("evebitda")
+    for k in ("pe", "fpe", "pb", "dy"):
+        if out[k] is not None:
+            out[k] = rnd(out[k], 3)
+    return out
+
+
+def _has(sym):
+    """Which per-symbol files exist, so the ticker page only requests those (no 404s for an ETF's
+    SEC financials, or news that was never fetched for a small cap)."""
+    k = safe_name(sym)
+    return {d: (OUT_DATA / d / f"{k}.json").exists() for d in ("i", "f", "n")}
+
+
+def compose(stocks, etfs, yq=None):
+    yq = yq or {}
     trail = (read_json(OUT_DATA / "ref" / "trail.json") or {}).get("t", {})
     gics = R.gics()
     rows, by_ind = [], {}
@@ -197,12 +228,13 @@ def compose(stocks, etfs):
         fcfy = rnd(ttm["fcf"] / m * 100, 2) if same_cur and ttm.get("fcf") is not None and m else None
         z = sec.altman_z(f.get("a", {}), m, financial=sector in FINANCIAL) if f and same_cur else None
         streak, _ = div_streak(s)
+        val = _fresh_valuation(i, yq.get(s), m)
         ret = lambda key: rnd((p / t[key] - 1) * 100, 2) if t.get(key) else None
         last = lambda arr: next((x for x in reversed(arr or []) if x is not None), None)
         row = {
             "s": s, "n": i.get("name") or g.get("n") or q["n"], "sec": sector, "ind": industry, "m": m, "p": p,
-            "pe": i.get("pe"), "fpe": i.get("fpe"), "peg": i.get("peg"), "ps": i.get("ps"), "pb": i.get("pb"),
-            "evebitda": i.get("evebitda"), "fcfy": fcfy, "dy": i.get("dy"), "payout": i.get("payout"), "dstreak": streak,
+            "pe": val["pe"], "fpe": val["fpe"], "peg": i.get("peg"), "ps": val["ps"], "pb": val["pb"],
+            "evebitda": val["evebitda"], "fcfy": fcfy, "dy": val["dy"], "payout": i.get("payout"), "dstreak": streak,
             "revg": i.get("revg"), "rev5": gg.get("rev5"), "eps5": gg.get("eps5"),
             "gm": i.get("gm") if i.get("gm") is not None else last(rr.get("gm")),
             "om": i.get("om") if i.get("om") is not None else last(rr.get("om")),
@@ -244,10 +276,14 @@ def compose(stocks, etfs):
                 pcts[k] = round(bisect.bisect_left(vals, r[k]) / len(vals) * 100)
         write_json(OUT_DATA / "s" / f"{safe_name(r['s'])}.json", {
             "row": r, "peers": [[p_[c] for c in SCREEN_COLS] for p_ in peers], "cols": SCREEN_COLS,
-            "pct": pcts, "secmed": med, "trail": trail.get(r["s"]),
+            "pct": pcts, "secmed": med, "trail": trail.get(r["s"]), "has": _has(r["s"]),
         })
     write_json(OUT_DATA / "screener.json", {"asof": iso_now(), "cols": SCREEN_COLS,
                                             "rows": [[r[c] for c in SCREEN_COLS] for r in rows]})
+    # Default Screener view only (~1/5 the size); the page fetches the full file on first filter,
+    # column-set change, sort on another column or CSV download.
+    write_json(OUT_DATA / "screener_core.json", {"asof": iso_now(), "cols": SCREEN_CORE,
+                                                 "rows": [[r[c] for c in SCREEN_CORE] for r in rows]})
     log(f"compose: screener {len(rows)} rows")
 
     # ETFs
@@ -265,7 +301,7 @@ def compose(stocks, etfs):
              "ytd": ret("ytd"), "y1": ret("y1") if t.get("y1") else q.get("r1y"), "y5": ret("y5"), "vol": t.get("vol"),
              "adv": t.get("adv")}
         erows.append([e[c] for c in ecols])
-        write_json(OUT_DATA / "s" / f"{safe_name(s)}.json", {"row": e, "trail": t, "etf": True})
+        write_json(OUT_DATA / "s" / f"{safe_name(s)}.json", {"row": e, "trail": t, "etf": True, "has": _has(s)})
     write_json(OUT_DATA / "etfs.json", {"asof": iso_now(), "cols": ecols, "rows": erows})
     log(f"compose: ETFs {len(erows)} rows")
 
@@ -291,7 +327,16 @@ def main():
     t0 = time.time()
     stocks, etfs = R.nasdaq_stocks(), R.nasdaq_etfs()
     log(f"universe: {len(stocks)} stocks, {len(etfs)} ETFs")
-    R.apply_live_quotes(stocks, etfs)  # Nasdaq's prices are a day behind; see refdata.yahoo_quotes
+    # Live prices AND valuation fields (P/E, forward P/E, P/B, dividend yield, market cap...) for every
+    # symbol in ~13 batch requests. Nasdaq's prices are a day behind (see refdata.yahoo_quotes); the
+    # valuation fields keep every stock's multiples fresh nightly, while the slow per-company
+    # lookups (yinfo) only have to supply fundamentals, ownership and fund details.
+    try:
+        yq = R.yahoo_quotes(list(stocks) + [e for e in etfs if e not in stocks], extended=True)
+    except Exception as e:
+        log("Yahoo batch quotes failed:", e)
+        yq = {}
+    R.apply_live_quotes(stocks, etfs, live=yq)
     if want("gics"):
         meta = read_json(OUT_DATA / "ref" / "gics.json") or {}
         if not meta or meta.get("asof", "")[:10] <= (date.today() - timedelta(days=6)).isoformat():
@@ -301,12 +346,15 @@ def main():
         ("earnings", lambda: recent.extend(build_earnings() or [])),
         ("macro", build_macro),
         ("history", lambda: history.run(stocks, etfs, full_budget=a.hist_full)),
-        ("info", lambda: yinfo.run(stocks, etfs, budget_s=a.info_budget)),
+        # SEC (data.sec.gov) runs between the two Yahoo-heavy steps: right after the history step
+        # Yahoo rate-limits hard, and the per-company lookups used to spend most of their budget
+        # in one-minute pauses.
         ("sec", lambda: sec.run(sorted(((s, q["m"]) for s, q in stocks.items() if q["common"] and (q["m"] or 0) > 0),
                                        key=lambda x: -x[1]), recent, budget_s=a.sec_budget)),
         ("news", lambda: yinfo.news([s for s, _ in sorted(((s, q["m"] or 0) for s, q in stocks.items() if q["common"]),
                                                           key=lambda x: -x[1])[:a.news_top]])),
-        ("compose", lambda: compose(stocks, etfs)),
+        ("info", lambda: yinfo.run(stocks, etfs, budget_s=a.info_budget)),
+        ("compose", lambda: compose(stocks, etfs, yq)),
     ]
     status = {}
     for name, fn in steps:
@@ -319,7 +367,11 @@ def main():
             traceback.print_exc()
             status[name] = {"ok": False, "s": int(time.time() - ts), "err": str(e)[:300]}
     prev = read_json(OUT_DATA / "ref" / "status.json") or {}
-    prev.update({"asof": iso_now(), "last_run": status, "minutes": round((time.time() - t0) / 60, 1)})
+    # hy: the latest year with daily price files (from the S&P 500's history). Pages load d{hy-2..hy}
+    # instead of guessing from the calendar, so New Year's Day doesn't request files that don't exist.
+    years = [int(p.stem[1:]) for p in (OUT_DATA / "h" / safe_name("^GSPC")).glob("d*.json") if p.stem[1:].isdigit()]
+    prev.update({"asof": iso_now(), "last_run": status, "minutes": round((time.time() - t0) / 60, 1),
+                 "hy": max(years) if years else None})
     write_json(OUT_DATA / "ref" / "status.json", prev, compact=False)
     log(f"nightly done in {(time.time() - t0) / 60:.1f} min: {status}")
 

@@ -95,8 +95,11 @@ def load_daily(sym):
 
 
 def save_daily(sym, df: pd.DataFrame, years=None):
-    """df indexed by Timestamp with columns c, v. Writes one file per calendar year."""
-    yr = date.today().year
+    """df indexed by Timestamp with columns c, v. Writes one file per calendar year.
+    The window is anchored on the year of the LATEST close, not today's date: between New Year's Day
+    and the first session of the year there is no new-year data yet, and anchoring on the calendar
+    would prune the file the 2-year daily chart still needs."""
+    yr = df.index[-1].year if len(df) else date.today().year
     keep = range(yr - DAILY_YEARS + 1, yr + 1)
     for y in (years or keep):
         part = df[df.index.year == y]

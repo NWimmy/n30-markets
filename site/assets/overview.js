@@ -172,6 +172,10 @@
   }
 
   // ---------------------------------------------------------------- treemap
+  let tmArmed = null;
+  document.addEventListener("pointerdown", (ev) => {
+    if (tmArmed && !tmArmed.contains(ev.target)) { tmArmed = null; N.hideTip(); }
+  });
   function drawTreemap() {
     if (!snap) return;
     const el = $("treemap");
@@ -203,9 +207,20 @@
           a.appendChild(t);
           if (c.h > 32 && c.w > 44) { const v = document.createElement("span"); v.className = "v"; v.textContent = N.fmtPct(c.pc); if (big) v.style.fontSize = "12px"; a.appendChild(v); }
         }
-        const show = (ev) => N.showTip(ev, `${c.s} · ${s.sec}`, [{ value: N.fmtPct(c.pc), label: "today", big: true }, { value: N.fmtMoney(c.v * 1e9), label: "market cap" }]);
-        a.addEventListener("pointermove", show); a.addEventListener("focus", show);
-        a.addEventListener("pointerleave", N.hideTip); a.addEventListener("blur", N.hideTip);
+        const rows = [{ value: N.fmtPct(c.pc), label: "today", big: true }, { value: N.fmtMoney(c.v * 1e9), label: "market cap" }];
+        const show = (ev) => N.showTip(ev, `${c.s} · ${s.sec}`, rows);
+        a.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") show(ev); });
+        a.addEventListener("focus", show);
+        a.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") N.hideTip(); });
+        a.addEventListener("blur", N.hideTip);
+        // Touch: there's no hover, so the first tap shows the details and a second tap opens the stock.
+        a.addEventListener("pointerdown", (ev) => { a._touch = ev.pointerType !== "mouse"; });
+        a.addEventListener("click", (ev) => {
+          if (!a._touch || tmArmed === a) return;
+          ev.preventDefault();
+          tmArmed = a;
+          N.showTip(ev, `${c.s} · ${s.sec}`, [...rows, { value: "Tap again to open", label: "" }]);
+        });
         box.appendChild(a);
       }
       frag.appendChild(box);
@@ -220,9 +235,9 @@
     const rows = (j.rows || []).filter((r) => (r.m || 0) >= 2e9).slice(0, 40);
     if (!rows.length) return;
     N.table($("earnings"), [
-      { key: "d", label: "Date", cls: "l", sort: "str", fmt: (v, r) => `${N.esc(v.slice(5))} <span class="pill">${r.t === "time-pre-market" ? "pre" : r.t === "time-after-hours" ? "post" : "—"}</span>` },
       { key: "s", label: "Ticker", cls: "l sym", fmt: N.symCell, sort: "str" },
       { key: "n", label: "Company", cls: "l name", sort: "str", fmt: (v) => N.esc(v) },
+      { key: "d", label: "Date", cls: "l", sort: "str", fmt: (v, r) => `${N.esc(v.slice(5))} <span class="pill">${r.t === "time-pre-market" ? "pre" : r.t === "time-after-hours" ? "post" : "—"}</span>` },
       { key: "m", label: "Mkt cap", fmt: (v) => N.fmtMoney(v) },
       { key: "eps", label: "EPS est.", fmt: (v) => (N.isNum(v) ? "$" + v.toFixed(2) : "—"), cls: "hide-sm" },
     ], rows, { sortKey: "d", sortDir: 1 });

@@ -235,8 +235,19 @@ def gics(refresh=False):
 # close (found 2026-12-31: NVDA 136.67 = Dec 30's close while it traded at 134.85). So the
 # snapshot keeps Nasdaq for the universe/sector/market-cap metadata but takes prices from Yahoo's
 # v7 batch quote endpoint: ~1,000 symbols per request, ~13 requests for the whole market.
-def yahoo_quotes(symbols, chunk=1000):
-    """{canonical symbol: {p, pc, v, m}} for every symbol Yahoo knows. Missing symbols are omitted."""
+_BASIC_FIELDS = "regularMarketPrice,regularMarketChangePercent,regularMarketVolume,marketCap"
+# Valuation fields the nightly build refreshes for every stock (instead of waiting for each
+# company's slow per-ticker lookup to come round in the rotation). dividendYield is a percent.
+_EXTENDED_FIELDS = {
+    "trailingPE": "pe", "forwardPE": "fpe", "priceToBook": "pb", "epsTrailingTwelveMonths": "eps",
+    "epsForward": "feps", "bookValue": "bvps", "dividendRate": "dps", "dividendYield": "dy",
+    "sharesOutstanding": "shares", "earningsTimestampStart": "next_earn_ts",
+}
+
+
+def yahoo_quotes(symbols, chunk=1000, extended=False):
+    """{canonical symbol: {p, pc, v, m[, pe, fpe, pb, eps, feps, bvps, dps, dy, shares, next_earn_ts]}}
+    for every symbol Yahoo knows. Missing symbols are omitted."""
     from common import session
     s = session()
     s.get("https://fc.yahoo.com", timeout=20)  # sets the consent cookie the crumb needs
@@ -250,7 +261,7 @@ def yahoo_quotes(symbols, chunk=1000):
         for attempt in range(3):
             r = s.get("https://query1.finance.yahoo.com/v7/finance/quote", timeout=30, params={
                 "symbols": ",".join(part), "crumb": crumb,
-                "fields": "regularMarketPrice,regularMarketChangePercent,regularMarketVolume,marketCap"})
+                "fields": _BASIC_FIELDS + ("," + ",".join(_EXTENDED_FIELDS) if extended else "")})
             if r.status_code == 200:
                 break
             time.sleep(3 * (attempt + 1))
@@ -260,23 +271,26 @@ def yahoo_quotes(symbols, chunk=1000):
             p = q.get("regularMarketPrice")
             if not p:
                 continue
-            out[from_yahoo(q["symbol"])] = {
-                "p": p, "pc": q.get("regularMarketChangePercent"),
-                "v": q.get("regularMarketVolume"), "m": q.get("marketCap"),
-            }
+            rec = {"p": p, "pc": q.get("regularMarketChangePercent"),
+                   "v": q.get("regularMarketVolume"), "m": q.get("marketCap")}
+            if extended:
+                rec.update({short: q.get(name) for name, short in _EXTENDED_FIELDS.items()})
+            out[from_yahoo(q["symbol"])] = rec
         time.sleep(0.5)
     return out
 
 
-def apply_live_quotes(stocks, etfs):
+def apply_live_quotes(stocks, etfs, live=None):
     """Overwrite price / % change / volume / market cap in the Nasdaq tables (in place) with Yahoo's
-    live quotes. Symbols Yahoo doesn't return keep Nasdaq's values. Returns how many were updated
-    (0 if Yahoo failed -- callers decide whether stale prices are acceptable)."""
-    try:
-        live = yahoo_quotes(list(stocks) + [e for e in etfs if e not in stocks])
-    except Exception as e:
-        log("Yahoo quotes failed:", e)
-        return 0
+    live quotes (fetched here unless `live` is passed in). Symbols Yahoo doesn't return keep Nasdaq's
+    values. Returns how many were updated (0 if Yahoo failed -- callers decide whether stale prices
+    are acceptable)."""
+    if live is None:
+        try:
+            live = yahoo_quotes(list(stocks) + [e for e in etfs if e not in stocks])
+        except Exception as e:
+            log("Yahoo quotes failed:", e)
+            return 0
     for table in (stocks, etfs):
         for sym, v in table.items():
             lq = live.get(sym)

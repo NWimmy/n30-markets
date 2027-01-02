@@ -44,10 +44,13 @@
     out.innerHTML = '<p class="loading">Loading…</p>';
     const data = await Promise.all(syms.map(async (s) => {
       const k = N.fkey(s);
-      const [S, F, H, I] = await Promise.all([opt(N.data(`s/${k}.json`)), opt(N.data(`f/${k}.json`)), opt(C.loadHistory(s)), opt(N.data(`i/${k}.json`))]);
-      return { s, S, F, H, I, row: (S && S.row) || {} };
+      const sP = opt(N.data(`s/${k}.json`));
+      const want = (key) => sP.then((S) => (!S || !S.has || S.has[key] ? opt(N.data(`${key}/${k}.json`)) : null));
+      const [S, F, H, I, lq] = await Promise.all([sP, want("f"), opt(C.loadHistory(s)), want("i"), N.liveQuote(s)]);
+      const q = lq && lq.q;
+      return { s, S, F, H, I, q, row: (S && S.row) || {} };
     }));
-    const quotes = await opt(N.live("quotes.json"));
+    const quotes = { q: Object.fromEntries(data.filter((d) => d.q).map((d) => [d.s, d.q])) };
     out.innerHTML = "";
 
     // ---- indexed performance

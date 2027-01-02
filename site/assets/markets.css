@@ -49,6 +49,7 @@ a { color: inherit; }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
 
 /* ---------------------------------------------------------------- top bar */
+.viz-root { --topbar-h: 52px; }
 .topbar { border-bottom: 1px solid var(--gridline); background: var(--surface); position: sticky; top: 0; z-index: 50; }
 .topbar .wrap { display: flex; align-items: center; gap: 18px; height: 52px; }
 .home-link { display: flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 700; font-size: 15px; flex: none; }
@@ -99,11 +100,14 @@ h1 { font-size: 27px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 8px
 .stale { color: var(--neg); }
 
 /* ---------------------------------------------------------------- cards & grid */
+/* minmax(0, ...) + min-width:0 so a wide table inside a column scrolls within it instead of
+   stretching the column (and the whole page) past the screen edge. */
 .grid { display: grid; gap: 18px; }
-.grid.two { grid-template-columns: 1fr 1fr; }
-.grid.three { grid-template-columns: repeat(3, 1fr); }
-.grid.side { grid-template-columns: 2fr 1fr; }
-@media (max-width: 900px) { .grid.two, .grid.three, .grid.side { grid-template-columns: 1fr; } }
+.grid > * { min-width: 0; }
+.grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid.side { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 900px) { .grid.two, .grid.three, .grid.side { grid-template-columns: minmax(0, 1fr); } }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px 14px; min-width: 0; }
 .card + .card, .grid + .card, .card + .grid, .grid + .grid { margin-top: 18px; }
 .card h2 { font-size: 15px; font-weight: 700; margin: 0 0 2px; }
@@ -152,6 +156,13 @@ table.data td.name { font-family: var(--sans); font-size: 12.5px; max-width: 240
 table.data td.sym a, a.sym { font-family: var(--mono); font-weight: 600; text-decoration: none; }
 table.data td.sym a:hover, a.sym:hover { color: var(--pos); text-decoration: underline; }
 table.data tr:hover td { background: var(--surface-2); }
+/* Frozen first column: whatever identifies the row (ticker, metric, sector) stays put while a
+   wide table scrolls sideways. Opaque background so scrolled cells don't show through. */
+table.data tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+table.data thead tr > :first-child { z-index: 3; }
+table.data tr:hover > :first-child { background: var(--surface-2); }
+.tbl-wrap.scrolled table.data tr > :first-child { box-shadow: 1px 0 0 var(--baseline), 6px 0 6px -5px rgba(0,0,0,0.3); }
+table.data .sub-name { display: none; }
 table.data td.muted { color: var(--ink-muted); }
 /* heat-tinted performance cells: ink text on a diverging wash (value never color-only) */
 td.heat { position: relative; }
@@ -231,7 +242,27 @@ td.heat { position: relative; }
   h1 { font-size: 23px; }
   .card { padding: 14px 12px 10px; }
   .brow { grid-template-columns: 120px 1fr 52px; }
-  .topbar .wrap { gap: 10px; }
+  /* top bar: logo + menu on the first row, full-width search on its own second row */
+  .viz-root { --topbar-h: 92px; }
+  .topbar .wrap { gap: 6px 10px; flex-wrap: wrap; height: auto; padding-top: 4px; padding-bottom: 8px; }
   .home-link .sec-name { display: none; }
-  .search { flex: 0 1 150px; }
+  .nav { flex: 1 1 0; min-width: 0; }
+  .search { flex: 1 0 100%; order: 3; }
+  .search input { font-size: 16px; padding: 8px 10px 8px 32px; } /* 16px stops iOS zooming on focus */
+  .search-results { max-height: 60vh; overflow-y: auto; }
+
+  /* tables: ticker + company share the frozen first column */
+  table.data .name-merge { display: none; }
+  table.data .sub-name {
+    display: block; font-family: var(--sans); font-weight: 400; font-size: 11px; color: var(--ink-sec);
+    max-width: 118px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px;
+  }
+  table.data tr > :first-child { max-width: 132px; overflow: hidden; text-overflow: ellipsis; }
+  table.data td, table.data td.name { font-size: 12px; }
+  table.data th { font-size: 11px; }
+
+  /* readable minimums and finger-sized controls */
+  .kv .k, .tile .lbl, .pill, .search-results a .ty, .legend-scale { font-size: 11px; }
+  .seg button { min-height: 34px; padding: 6px 12px; font-size: 13px; }
+  .nav a { padding: 10px 10px; }
 }
