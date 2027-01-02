@@ -73,7 +73,8 @@
     drawTreemap();
     let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawTreemap, 150); });
     document.addEventListener("themechange", drawTreemap);
-    const heatRows = snap.heatmap.flatMap((g) => g.stocks.map((s) => ({ s: s[0], sec: g.sec, m: s[1], pc: s[2] })));
+    const heatRows = snap.heatmap.flatMap((g) => g.stocks.flatMap((s) => [{ s: s[0], sec: g.sec, m: s[1], pc: s[2] },
+      ...(s[3] || []).map(([a, pc]) => ({ s: a, sec: g.sec, m: s[1], pc }))]));
     N.table($("heat-table"), [
       { key: "s", label: "Ticker", cls: "l sym", fmt: N.symCell, sort: "str" },
       { key: "sec", label: "Sector", cls: "l name", sort: "str", fmt: (v) => N.esc(v) },
@@ -194,21 +195,25 @@
         const lab = document.createElement("div"); lab.className = "tm-sec-label";
         lab.textContent = s.sec; box.appendChild(lab);
       }
-      const cells = N.squarify(s.stocks.map((r) => ({ s: r[0], v: r[1], pc: r[2] })), GAP / 2, head + GAP / 2, s.w - GAP, s.h - head - GAP);
+      const cells = N.squarify(s.stocks.map((r) => ({ s: r[0], v: r[1], pc: r[2], alt: r[3] || [] })), GAP / 2, head + GAP / 2, s.w - GAP, s.h - head - GAP);
       for (const c of cells) {
         const a = document.createElement("a");
         a.className = "tm-cell"; a.href = N.tickerURL(c.s);
         const col = N.divColor(c.pc, 3);
         Object.assign(a.style, { left: c.x + GAP / 2 + "px", top: c.y + GAP / 2 + "px", width: Math.max(0, c.w - GAP) + "px", height: Math.max(0, c.h - GAP) + "px", background: col.bg, color: col.fg });
-        a.setAttribute("aria-label", `${c.s} ${N.fmtPct(c.pc)}`);
+        // Several share classes of one company share a tile (see snapshot.py); label it with all of them.
+        const label = [c.s, ...c.alt.map((x) => x[0])].join(" · ");
+        a.setAttribute("aria-label", `${label} ${N.fmtPct(c.pc)}`);
         if (c.w > 34 && c.h > 20) {
           const big = c.w > 90 && c.h > 50;
-          const t = document.createElement("span"); t.className = "t"; t.textContent = c.s; if (big) t.style.fontSize = Math.min(20, c.w / 6) + "px";
+          const t = document.createElement("span"); t.className = "t"; t.textContent = c.alt.length && c.w > 70 ? label : c.s; if (big) t.style.fontSize = Math.min(20, c.w / 6) + "px";
           a.appendChild(t);
           if (c.h > 32 && c.w > 44) { const v = document.createElement("span"); v.className = "v"; v.textContent = N.fmtPct(c.pc); if (big) v.style.fontSize = "12px"; a.appendChild(v); }
         }
-        const rows = [{ value: N.fmtPct(c.pc), label: "today", big: true }, { value: N.fmtMoney(c.v * 1e9), label: "market cap" }];
-        const show = (ev) => N.showTip(ev, `${c.s} · ${s.sec}`, rows);
+        const rows = [{ value: N.fmtPct(c.pc), label: c.alt.length ? `${c.s} today` : "today", big: true },
+          ...c.alt.map(([x, pc]) => ({ value: N.fmtPct(pc), label: `${x} today` })),
+          { value: N.fmtMoney(c.v * 1e9), label: c.alt.length ? "company market cap (all classes)" : "market cap" }];
+        const show = (ev) => N.showTip(ev, `${label} · ${s.sec}`, rows);
         a.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") show(ev); });
         a.addEventListener("focus", show);
         a.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") N.hideTip(); });
@@ -219,7 +224,7 @@
           if (!a._touch || tmArmed === a) return;
           ev.preventDefault();
           tmArmed = a;
-          N.showTip(ev, `${c.s} · ${s.sec}`, [...rows, { value: "Tap again to open", label: "" }]);
+          N.showTip(ev, `${label} · ${s.sec}`, [...rows, { value: "Tap again to open", label: "" }]);
         });
         box.appendChild(a);
       }

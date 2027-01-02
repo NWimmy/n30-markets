@@ -9,6 +9,7 @@ Nasdaq's two whole-market screener calls, which keeps this well inside Yahoo's r
 """
 from __future__ import annotations
 
+import re
 import sys
 import warnings
 from collections import defaultdict
@@ -86,6 +87,11 @@ def trailing_refs(symbols):
                 continue
             base[s] = refs_from_closes(c)
     return base
+
+
+def _company_key(name: str) -> str:
+    """Company name without its share-class suffix: 'Alphabet Inc. Class C Capital Stock' -> 'alphabet inc.'"""
+    return re.sub(r"[\s,]+(Class|Series)\s+[A-Z]\b.*$", "", name, flags=re.I).strip().lower()
 
 
 def refs_from_closes(c: pd.Series):
@@ -228,14 +234,30 @@ def build(final_check=True):
     }
 
     # ---- S&P 500 heatmap (GICS sector -> stocks) and S&P 1500 sub-industry moves
+    # Companies with several share classes in the index (GOOGL/GOOG, FOXA/FOX, NWSA/NWS...) get one
+    # tile: the quote feed reports the WHOLE company's market cap on every class, so separate tiles
+    # would draw the company twice its size and double-weight it in sector/industry averages.
+    # The class with the larger cap leads; the others ride along as [[sym, pc], ...].
+    classes = defaultdict(list)
+    for s, g in gics.items():
+        q = stocks.get(s)
+        if q and q["pc"] is not None and q["m"]:
+            classes[(g["sec"], _company_key(q.get("n") or s))].append(s)
+    alt = {}  # lead symbol -> other classes; non-lead classes map to None (skipped)
+    for syms in classes.values():
+        if len(syms) > 1:
+            syms.sort(key=lambda x: -stocks[x]["m"])
+            alt[syms[0]] = [[x, stocks[x]["pc"]] for x in syms[1:]]
+            for x in syms[1:]:
+                alt[x] = None
     heat = defaultdict(list)
     sub = defaultdict(lambda: [0.0, 0.0, 0, None])  # cap*pc, cap, n, sector
     for s, g in gics.items():
         q = stocks.get(s)
-        if not q or q["pc"] is None or not q["m"]:
+        if not q or q["pc"] is None or not q["m"] or (s in alt and alt[s] is None):
             continue
         if g["idx"] == "sp500":
-            heat[g["sec"]].append([s, round(q["m"] / 1e9, 1), q["pc"]])
+            heat[g["sec"]].append([s, round(q["m"] / 1e9, 1), q["pc"]] + ([alt[s]] if alt.get(s) else []))
         a = sub[g["sub"]]
         a[0] += q["m"] * q["pc"]; a[1] += q["m"]; a[2] += 1; a[3] = g["sec"]
     heatmap = [{"sec": k, "etf": R.GICS_TO_ETF.get(k), "stocks": sorted(v, key=lambda r: -r[1])}
