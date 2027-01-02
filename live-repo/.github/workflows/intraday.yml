@@ -15,6 +15,11 @@ on:
   schedule:
     - cron: "20 13-20 * * 1-5"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish one snapshot now even if the market is closed (e.g. after a code change)"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -44,8 +49,10 @@ jobs:
           git -C live config user.name "n30-bot"
           git -C live config user.email "n30-bot@users.noreply.github.com"
           stop_at=$(( $(date +%s) + 345 * 60 ))
+          args=""; [ "${{ inputs.force }}" = "true" ] && args="--force"
           while :; do
-            (cd code/pipeline && python snapshot.py) || echo "snapshot failed; retrying next quarter hour"
+            (cd code/pipeline && python snapshot.py $args) || echo "snapshot failed; retrying next quarter hour"
+            args=""
             if [ "$(cat "$W/.snapshot_changed" 2>/dev/null)" = "1" ]; then
               ( cd live && touch .nojekyll \
                 && git checkout -q --orphan "publish-$(date +%s)" && git add -A \
