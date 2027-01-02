@@ -63,6 +63,12 @@ def now_et():
     return datetime.now(timezone.utc).astimezone(ET)
 
 
+def today_et():
+    """The date in New York. The runners' clock is UTC, which rolls over at 7-8pm ET -- before the
+    nightly build usually starts -- so date.today() there is already "tomorrow"."""
+    return now_et().date()
+
+
 def iso_now():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 

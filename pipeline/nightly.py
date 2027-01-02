@@ -21,7 +21,7 @@ import history
 import refdata as R
 import sec
 import yinfo
-from common import OUT_DATA, get, get_json, iso_now, log, num, read_json, rnd, safe_name, write_json
+from common import OUT_DATA, get, get_json, iso_now, log, today_et, num, read_json, rnd, safe_name, write_json
 
 # ------------------------------------------------------------------ macro (FRED, keyless CSV)
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={}&cosd={}"
@@ -97,7 +97,7 @@ def build_macro():
         }
     for sid, lab in CURVE:
         try:
-            s = fred(sid, (date.today() - timedelta(days=800)).isoformat())
+            s = fred(sid, (today_et() - timedelta(days=800)).isoformat())
         except Exception:
             continue
         last = s.index[-1]
@@ -111,7 +111,7 @@ def build_macro():
 # ------------------------------------------------------------------ earnings calendar (Nasdaq)
 def build_earnings():
     rows, recent = [], []
-    today = date.today()
+    today = today_et()
     for off in range(-7, 15):
         d = today + timedelta(days=off)
         if d.weekday() >= 5:
@@ -151,6 +151,10 @@ NASDAQ_TO_GICS = {
 }
 FINANCIAL = {"Financials"}
 
+# Reporting currencies of SEC filers we may not see in Yahoo's batch quote (it omits some).
+COMMON_CURRENCIES = ["EUR", "JPY", "GBP", "CAD", "CHF", "TWD", "CNY", "HKD", "KRW", "INR", "BRL", "MXN", "DKK",
+                     "SEK", "NOK", "AUD", "ZAR", "ILS", "SGD", "CLP", "COP", "ARS", "IDR", "PHP", "TRY"]
+
 SCREEN_COLS = ["s", "n", "sec", "ind", "m", "p", "pe", "fpe", "peg", "ps", "pb", "evebitda", "fcfy", "dy", "payout",
                "dstreak", "revg", "rev5", "eps5", "gm", "om", "nm", "roe", "roic", "de", "ndebitda", "cr", "beta", "vol",
                "w1", "m1", "m3", "ytd", "y1", "y5", "off52", "rsi", "a200", "short", "inst", "tgtup", "recm", "f", "z",
@@ -164,10 +168,20 @@ def div_streak(sym):
     ev = read_json(history.hdir(sym) / "ev.json")
     if not ev or not ev.get("div"):
         return None, None
-    by = {}
+    # Compare each calendar year's AVERAGE regular payment, not its total: a year with a 5th or a
+    # missing payment (timing) otherwise looks like a raise followed by a cut. Payments far from the
+    # year's median are dropped first -- specials, and Yahoo's occasional doubled or half-adjusted
+    # entries (Coca-Cola 2001, P&G 1983), which used to cut 60-year streaks to 20-odd.
+    pays = {}
     for t, amt in ev["div"]:
-        by[t // 10000] = by.get(t // 10000, 0) + (amt or 0)
-    last_full = date.today().year - 1
+        if amt:
+            pays.setdefault(t // 10000, []).append(amt)
+    by = {}
+    for y, v in pays.items():
+        med = st.median(v)
+        reg = [x for x in v if med / 1.5 < x < med * 1.5] or v
+        by[y] = sum(reg) / len(reg)
+    last_full = today_et().year - 1
     years = sorted(y for y in by if y <= last_full)
     if not years or years[-1] != last_full:
         return 0, by
@@ -200,6 +214,48 @@ def _fresh_valuation(i, fq, m):
     return out
 
 
+def _foreign_valuation(f, m, fx):
+    """P/S, P/B, EV/EBITDA and FCF yield for a company that reports in another currency, from its SEC
+    figures converted to dollars. Yahoo's versions divide the dollar market cap by revenue or book
+    value in the local currency (Toyota's P/S came out 0.005)."""
+    if not (f and m and fx):
+        return {}
+    ttm, a = f.get("ttm", {}), f.get("a", {})
+    last = lambda arr: next((x for x in reversed(arr or []) if x is not None), None)
+    out = {}
+    if ttm.get("rev") and ttm["rev"] > 0:
+        out["ps"] = rnd(m / (ttm["rev"] * fx), 3)
+    if ttm.get("equity"):
+        out["pb"] = rnd(m / (ttm["equity"] * fx), 3)
+    oi, da = ttm.get("oi") if ttm.get("oi") is not None else last(a.get("oi")), last(a.get("da"))
+    if oi is not None and da is not None and oi + da > 0:
+        ev = m + ((ttm.get("debt") or 0) - (ttm.get("cash") or 0)) * fx
+        out["evebitda"] = rnd(ev / ((oi + da) * fx), 3) if ev > 0 else None
+    if ttm.get("fcf") is not None and last(a.get("capex")) is not None:  # fcf = ocf without capex otherwise
+        out["fcfy"] = rnd(ttm["fcf"] * fx / m * 100, 2)
+    return out
+
+
+# Values outside these ranges come from a near-zero denominator (a company with almost no revenue,
+# earnings or equity) or a data error, and would otherwise sort to the top of every Screener column.
+SANE = {"pe": (0, 2000), "fpe": (-2000, 2000), "peg": (0, 50), "ps": (0, 500), "pb": (-500, 1000),
+        "evebitda": (-500, 1000), "fcfy": (-200, 200), "dy": (0, 100), "payout": (0, 1000),
+        "gm": (-500, 100), "om": (-1000, 100), "nm": (-1000, 200), "roe": (-1000, 1000),
+        "roic": (-1000, 1000), "cr": (0, 100), "vol": (0, 500), "short": (0, 100), "inst": (0, 100.5),
+        "tgtup": (-100, 1000), "z": (-50, 100)}
+
+
+def _sane(row):
+    for k, (lo, hi) in SANE.items():
+        v = row.get(k)
+        if v is not None and not (lo <= v <= hi):
+            row[k] = None
+    for k in ("pe", "fpe", "peg", "ps", "pb", "evebitda"):  # an exact 0 is a rounding artifact
+        if row.get(k) == 0:
+            row[k] = None
+    return row
+
+
 def _has(sym):
     """Which per-symbol files exist, so the ticker page only requests those (no 404s for an ETF's
     SEC financials, or news that was never fetched for a small cap)."""
@@ -207,8 +263,8 @@ def _has(sym):
     return {d: (OUT_DATA / d / f"{k}.json").exists() for d in ("i", "f", "n")}
 
 
-def compose(stocks, etfs, yq=None):
-    yq = yq or {}
+def compose(stocks, etfs, yq=None, fx=None):
+    yq, fx = yq or {}, fx or {"USD": 1.0}
     trail = (read_json(OUT_DATA / "ref" / "trail.json") or {}).get("t", {})
     gics = R.gics()
     rows, by_ind = [], {}
@@ -225,15 +281,25 @@ def compose(stocks, etfs, yq=None):
         industry = g.get("sub") or i.get("industry") or q.get("ind")
         ttm, rr, gg, sc = f.get("ttm", {}), f.get("r", {}), f.get("g", {}), f.get("sc", {})
         same_cur = (f.get("cur") in (None, "USD"))
+        fcur = f.get("cur") or (yq.get(s) or {}).get("fcur") or "USD"
         fcfy = rnd(ttm["fcf"] / m * 100, 2) if same_cur and ttm.get("fcf") is not None and m else None
         z = sec.altman_z(f.get("a", {}), m, financial=sector in FINANCIAL) if f and same_cur else None
         streak, _ = div_streak(s)
         val = _fresh_valuation(i, yq.get(s), m)
+        foreign = {}
+        if fcur != "USD":
+            # Yahoo's sales / book / EBITDA ratios mix currencies: recompute from SEC figures in dollars,
+            # or drop them when there's no SEC record or exchange rate to do it with.
+            foreign = _foreign_valuation(f, m, fx.get(fcur)) if not same_cur else {}
+            for k in ("ps", "pb", "evebitda"):
+                val[k] = foreign.get(k)
+            if foreign.get("fcfy") is not None:
+                fcfy = foreign["fcfy"]
         ret = lambda key: rnd((p / t[key] - 1) * 100, 2) if t.get(key) else None
         last = lambda arr: next((x for x in reversed(arr or []) if x is not None), None)
         row = {
             "s": s, "n": i.get("name") or g.get("n") or q["n"], "sec": sector, "ind": industry, "m": m, "p": p,
-            "pe": val["pe"], "fpe": val["fpe"], "peg": i.get("peg"), "ps": val["ps"], "pb": val["pb"],
+            "pe": val["pe"], "fpe": val["fpe"], "peg": i.get("peg") or (rnd(val["pe"] / gg["eps5"], 2) if val["pe"] and val["pe"] > 0 and (gg.get("eps5") or 0) > 0 else None), "ps": val["ps"], "pb": val["pb"],
             "evebitda": val["evebitda"], "fcfy": fcfy, "dy": val["dy"], "payout": i.get("payout"), "dstreak": streak,
             "revg": i.get("revg"), "rev5": gg.get("rev5"), "eps5": gg.get("eps5"),
             "gm": i.get("gm") if i.get("gm") is not None else last(rr.get("gm")),
@@ -251,9 +317,23 @@ def compose(stocks, etfs, yq=None):
             "f": (sc.get("f") or {}).get("score"), "z": (z or {}).get("score"), "moat": (sc.get("q") or {}).get("score"),
             "ctry": q.get("ctry") or i.get("country"), "adv": t.get("adv"), "idx": g.get("idx"),
         }
-        rows.append(row)
+        rows.append(_sane(row))
         if industry:
             by_ind.setdefault(industry, []).append(row)
+
+    # A second share class outside the S&P indexes (HEI.A, BF.A...) has no GICS entry of its own:
+    # give it the sector and industry of its listed sibling.
+    by_co = {}
+    for r in rows:
+        if r["sec"]:
+            by_co.setdefault(R.company_key(commons[r["s"]]["n"]), r)
+    for r in rows:
+        sib = None if r["sec"] else by_co.get(R.company_key(commons[r["s"]]["n"]))
+        if sib:
+            r["sec"] = sib["sec"]
+            if not r["ind"] and sib["ind"]:
+                r["ind"] = sib["ind"]
+                by_ind.setdefault(r["ind"], []).append(r)
 
     # per-ticker summary: screener row, Altman Z, dividend streak, sector percentiles and peers
     pct_keys = ["pe", "ps", "evebitda", "fcfy", "dy", "gm", "om", "nm", "roe", "roic", "rev5", "y1"]
@@ -338,9 +418,15 @@ def main():
         log("Yahoo batch quotes failed:", e)
         yq = {}
     R.apply_live_quotes(stocks, etfs, live=yq)
+    # Exchange rates for companies that report in another currency (foreign valuation ratios).
+    try:
+        fx = R.fx_to_usd({v.get("fcur") for v in yq.values()} | set(COMMON_CURRENCIES))
+        log(f"fx: {len(fx) - 1} currencies")
+    except Exception as e:
+        log("fx rates failed:", e); fx = {"USD": 1.0}
     if want("gics"):
         meta = read_json(OUT_DATA / "ref" / "gics.json") or {}
-        if not meta or meta.get("asof", "")[:10] <= (date.today() - timedelta(days=6)).isoformat():
+        if not meta or meta.get("asof", "")[:10] <= (today_et() - timedelta(days=6)).isoformat():
             R.gics(refresh=True)
     recent = []
     steps = [
@@ -356,7 +442,7 @@ def main():
         ("news", lambda: yinfo.news([s for s, _ in sorted(((s, q["m"] or 0) for s, q in stocks.items() if q["common"]),
                                                           key=lambda x: -x[1])[:a.news_top]])),
         ("info", lambda: yinfo.run(stocks, etfs, budget_s=a.info_budget)),
-        ("compose", lambda: compose(stocks, etfs, yq)),
+        ("compose", lambda: compose(stocks, etfs, yq, fx)),
     ]
     status = {}
     for name, fn in steps:

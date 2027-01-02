@@ -46,7 +46,7 @@
 (async function () {
   const N = window.N30; N.topbar("etfs.html"); N.footer();
   const $ = (id) => document.getElementById(id);
-  const [raw, snap, quotes] = await Promise.all([N.data("etfs.json").catch(() => null), N.live("snapshot.json").catch(() => null), N.live("quotes.json").catch(() => null)]);
+  const [raw, snap, quotes] = await Promise.all([N.data("etfs.json").catch(() => null), N.live("snapshot.json").catch(() => null), N.live("quotes_etf.json").catch(() => N.live("quotes.json")).catch(() => null)]);
   // groups
   if (snap) {
     const groups = [["sectors", "Sectors"], ["industries", "Industries"], ["styles", "Size & factors"], ["assets", "Asset classes"], ["countries", "Countries"]];

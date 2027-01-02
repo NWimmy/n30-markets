@@ -13,7 +13,7 @@ import statistics as st
 import time
 from datetime import date, timedelta
 
-from common import OUT_DATA, SEC_UA, clean, get, get_json, iso_now, log, read_json, rnd, safe_name, write_json
+from common import OUT_DATA, SEC_UA, clean, get, get_json, iso_now, log, today_et, read_json, rnd, safe_name, write_json
 
 HEAD = {"User-Agent": SEC_UA, "Accept-Encoding": "gzip, deflate"}
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
@@ -92,14 +92,14 @@ def merge_facts(new, old):
 def cik_map():
     path = OUT_DATA / "ref" / "sec_tickers.json"
     cached = read_json(path)
-    if cached and cached.get("d") == date.today().isoformat():
+    if cached and cached.get("d") == today_et().isoformat():
         return cached["m"]
     try:
         j = get_json(TICKERS_URL, headers=HEAD)
         m = {}
         for v in j.values():
             m.setdefault(v["ticker"].upper().replace("-", "."), int(v["cik_str"]))
-        write_json(path, {"d": date.today().isoformat(), "m": m})
+        write_json(path, {"d": today_et().isoformat(), "m": m})
         return m
     except Exception as e:
         log("SEC ticker map failed:", e)
@@ -254,7 +254,7 @@ def build(facts, cik, splits=None):
     if "rev" not in A and "ni" not in A:
         return None
     split_adjust(A, Q, I, FD, splits)
-    this_year = date.today().year
+    this_year = today_et().year
     ends = {}
     for k in ("rev", "ni", "ocf", "oi"):
         for e in A.get(k, {}):
@@ -537,7 +537,7 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=
         return
     state_path = OUT_DATA / "ref" / "sec_state.json"
     state = (read_json(state_path) or {}).get("s", {})
-    today = date.today()
+    today = today_et()
     recent = set(recent_reporters)
     cands = [(s, cap) for s, cap in symbols_by_cap if s in m]
 

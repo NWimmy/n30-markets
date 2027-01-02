@@ -9,7 +9,6 @@ Nasdaq's two whole-market screener calls, which keeps this well inside Yahoo's r
 """
 from __future__ import annotations
 
-import re
 import sys
 import warnings
 from collections import defaultdict
@@ -87,11 +86,6 @@ def trailing_refs(symbols):
                 continue
             base[s] = refs_from_closes(c)
     return base
-
-
-def _company_key(name: str) -> str:
-    """Company name without its share-class suffix: 'Alphabet Inc. Class C Capital Stock' -> 'alphabet inc.'"""
-    return re.sub(r"[\s,]+(Class|Series)\s+[A-Z]\b.*$", "", name, flags=re.I).strip().lower()
 
 
 def refs_from_closes(c: pd.Series):
@@ -242,7 +236,7 @@ def build(final_check=True):
     for s, g in gics.items():
         q = stocks.get(s)
         if q and q["pc"] is not None and q["m"]:
-            classes[(g["sec"], _company_key(q.get("n") or s))].append(s)
+            classes[(g["sec"], R.company_key(q.get("n") or s))].append(s)
     alt = {}  # lead symbol -> other classes; non-lead classes map to None (skipped)
     for syms in classes.values():
         if len(syms) > 1:
@@ -291,6 +285,13 @@ def build(final_check=True):
         if v["p"] and s not in q:
             q[s] = [v["p"], v["pc"], None, None]
     write_json(OUT_LIVE / "quotes.json", {"asof": snap["asof"], "status": indicator, "q": q})
+    # The Screener needs only stocks and the ETF page only ETFs: each gets its own file (about half
+    # the full table each).
+    hdr = {"asof": snap["asof"], "status": indicator}
+    # Screener rows are common stocks; it uses price, % change and market cap (volume left null).
+    write_json(OUT_LIVE / "quotes_stk.json", {**hdr, "q": {s: [q[s][0], q[s][1], None, q[s][3]]
+                                                          for s, v in stocks.items() if s in q and v.get("common")}})
+    write_json(OUT_LIVE / "quotes_etf.json", {**hdr, "q": {s: q[s][:2] for s in etfs if s in q}})
     # Small per-letter shards (~500 symbols, ~6 KB gzipped) for pages that need one or a few quotes
     # (ticker, compare) instead of the full ~160 KB table. Key: first letter, "0" for anything else.
     shards = {}

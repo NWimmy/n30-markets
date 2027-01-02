@@ -18,7 +18,7 @@ from email.utils import parsedate_to_datetime
 import yfinance as yf
 
 import refdata as R
-from common import OUT_DATA, clean, get, iso_now, log, num, read_json, rnd, safe_name, write_json
+from common import OUT_DATA, clean, get, iso_now, log, today_et, num, read_json, rnd, safe_name, write_json
 
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -64,7 +64,7 @@ def fetch_one(sym, is_etf):
         return None
     g = i.get
     rec = {
-        "asof": date.today().isoformat(), "s": sym, "qt": g("quoteType"),
+        "asof": today_et().isoformat(), "s": sym, "qt": g("quoteType"),
         "name": g("longName") or g("shortName"), "about": g("longBusinessSummary"),
         "sector": g("sector"), "industry": g("industry"), "web": g("website"),
         "emp": g("fullTimeEmployees"), "city": g("city"), "state": g("state"), "country": g("country"),
@@ -132,7 +132,7 @@ def run(stocks, etfs, *, budget_s=1800, workers=3):
     for s in etfs:
         if s not in cand:
             cand[s] = ("E", 0)
-    today = date.today()
+    today = today_et()
 
     def priority(s):
         last = state.get(s)

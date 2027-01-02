@@ -1,6 +1,7 @@
 """Reference data: universe lists, GICS classification, curated ETF / market-tile groups."""
 from __future__ import annotations
 
+import re
 import time
 import io
 
@@ -242,7 +243,23 @@ _EXTENDED_FIELDS = {
     "trailingPE": "pe", "forwardPE": "fpe", "priceToBook": "pb", "epsTrailingTwelveMonths": "eps",
     "epsForward": "feps", "bookValue": "bvps", "dividendRate": "dps", "dividendYield": "dy",
     "sharesOutstanding": "shares", "earningsTimestampStart": "next_earn_ts",
+    "financialCurrency": "fcur",  # currency the company reports in (USD for most; JPY for Toyota...)
 }
+
+
+def company_key(name: str) -> str:
+    """Company name without its share-class suffix: 'Alphabet Inc. Class C Capital Stock' -> 'alphabet inc.'"""
+    return re.sub(r"[\s,]+(Class|Series)\s+[A-Z]\b.*$", "", name or "", flags=re.I).strip().lower()
+
+
+def fx_to_usd(currencies):
+    """{currency: USD per unit} from Yahoo (e.g. JPY -> 0.0062). USD -> 1."""
+    cs = sorted({c for c in currencies if c and c != "USD" and re.fullmatch(r"[A-Z]{3}", c)})
+    out = {"USD": 1.0}
+    if cs:
+        q = yahoo_quotes([f"{c}USD=X" for c in cs])
+        out.update({c: q[f"{c}USD=X"]["p"] for c in cs if q.get(f"{c}USD=X", {}).get("p")})
+    return out
 
 
 def yahoo_quotes(symbols, chunk=1000, extended=False):

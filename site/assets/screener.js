@@ -68,7 +68,7 @@
     const wantFull = needFull();
     [raw, quotes] = await Promise.all([
       wantFull ? N.data("screener.json") : N.data("screener_core.json").catch(() => N.data("screener.json")),
-      N.live("quotes.json").catch(() => null)]);
+      N.live("quotes_stk.json").catch(() => N.live("quotes.json")).catch(() => null)]);
     isFull = raw.cols.length > CORE_KEYS.size;
   } catch (e) {
     $("results").innerHTML = `<p class="empty">Screener data isn't available yet (${N.esc(e.message)}).</p>`; return;

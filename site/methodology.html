@@ -60,7 +60,10 @@
         <li><b>Per-share history</b> (EPS, dividends per share, share counts) is restated for later stock splits so it lines up with split-adjusted prices.</li>
         <li><b>Sector percentile</b> = the share of companies in the same GICS sector with a lower value. 50 is the median.</li>
         <li><b>Volatility</b> is the annualized standard deviation of daily returns over the past year. <b>Beta</b> is measured against the S&amp;P 500 over the same window.</li>
-        <li><b>Dividend streak</b> counts consecutive calendar years in which total dividends per share rose, ending with the last full year.</li>
+        <li><b>Dividend streak</b> counts consecutive calendar years in which the average regular dividend per payment rose, ending with the last full year. Specials and obvious data errors (payments far from that year's typical amount) are left out, and a year with an extra or a missing payment isn't mistaken for a raise or a cut. It can't count further back than the price history (1962 at the earliest).</li>
+        <li><b>PEG ratio</b> = P/E ÷ 5-year annual EPS growth (in %), when both are positive.</li>
+        <li><b>Foreign companies</b> that report in another currency get price/sales, price/book, EV/EBITDA and FCF yield computed from their SEC filings converted to dollars at the current exchange rate. Yahoo's versions mix dollar market caps with local-currency figures. Without an SEC record those ratios are left blank.</li>
+        <li><b>Share classes.</b> When a company has several classes in the S&amp;P 500 (GOOGL/GOOG, FOXA/FOX, NWSA/NWS), the heatmap shows it once and sector and industry averages count it once. A class outside the index takes its sector from the listed class.</li>
       </ul>
 
       <h2 id="moat">Moat indicators (0–100)</h2>
@@ -93,6 +96,7 @@
       <h2 id="limits">Limitations</h2>
       <ul>
         <li>Free data has gaps and errors. XBRL tags differ between companies, so some lines show as "not reported". Yahoo's figures can differ from the filings. When in doubt the SEC filing is the source of truth, and each ticker page links to EDGAR.</li>
+        <li>Ratios far outside any plausible range (for example price/sales above 500, or a dividend yield above 100%) come from a near-zero denominator or a bad data point, and are shown as blank rather than sorting to the top of the Screener.</li>
         <li>Fundamentals refresh on a rotation, so a company that just reported may show last quarter's numbers for a few days.</li>
         <li>Prices are delayed and history is split-adjusted but not dividend-adjusted.</li>
         <li>Nothing here accounts for your situation, taxes or risk tolerance. <b>This is not investment advice.</b></li>

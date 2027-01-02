@@ -28,7 +28,7 @@ import pandas as pd
 import yfinance as yf
 
 import refdata as R
-from common import OUT_DATA, iso_now, log, read_json, rnd, safe_name, write_json
+from common import OUT_DATA, iso_now, log, today_et, read_json, rnd, safe_name, write_json
 
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -83,7 +83,7 @@ def _download(syms, **kw):
 def load_daily(sym):
     """All stored daily rows as a pandas Series of close and volume, indexed by date."""
     rows_t, rows_c, rows_v = [], [], []
-    yr = date.today().year
+    yr = today_et().year
     for y in range(yr - DAILY_YEARS, yr + 1):
         j = read_json(hdir(sym) / f"d{y}.json")
         if j:
@@ -99,7 +99,7 @@ def save_daily(sym, df: pd.DataFrame, years=None):
     The window is anchored on the year of the LATEST close, not today's date: between New Year's Day
     and the first session of the year there is no new-year data yet, and anchoring on the calendar
     would prune the file the 2-year daily chart still needs."""
-    yr = df.index[-1].year if len(df) else date.today().year
+    yr = df.index[-1].year if len(df) else today_et().year
     keep = range(yr - DAILY_YEARS + 1, yr + 1)
     for y in (years or keep):
         part = df[df.index.year == y]
@@ -150,7 +150,7 @@ def run(stocks, etfs, *, full_budget=2000, quick=True):
     state = (read_json(state_path) or {}).get("s", {})
     syms = universe_for_history(stocks, etfs)
     caps = {s: (stocks.get(s) or {}).get("m") or 0 for s in syms}
-    today = date.today().isoformat()
+    today = today_et().isoformat()
 
     # 1) full refresh queue: never-fetched first (largest caps first), then split suspects, then oldest
     never = sorted([s for s in syms if s not in state], key=lambda s: (not s.startswith("^"), -caps[s]))

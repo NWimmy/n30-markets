@@ -133,7 +133,7 @@
       html = stat("Market cap", N.fmtMoney(mcap)) + stat("P/E (TTM)", N.fmtX(V("pe"))) + stat("Forward P/E", N.fmtX(V("fpe"))) +
         stat("EPS (TTM)", I && N.isNum(I.eps) ? "$" + I.eps.toFixed(2) : "—") + stat("Dividend yield", pctOrDash(V("dy"), 2)) +
         stat("Beta (1y)", N.isNum(row.beta) ? row.beta.toFixed(2) : "—") + stat("Volatility", pctOrDash(T.vol), "ann.") +
-        stat("Revenue (TTM)", N.fmtMoney(F && F.ttm && F.ttm.rev, 2), F && F.cur && F.cur !== "USD" ? F.cur : "") +
+        stat("Revenue (TTM)", F && F.cur && F.cur !== "USD" ? N.fmtBig(F.ttm && F.ttm.rev, 2) : N.fmtMoney(F && F.ttm && F.ttm.rev, 2), F && F.cur && F.cur !== "USD" ? F.cur : "") +
         stat("Next earnings", (I && I.next_earn) || "—") + stat("Avg $ volume", N.fmtMoney(T.adv)) +
         stat("Employees", I && I.emp ? N.fmtNum(I.emp, 0) : "—") + range52;
     }
