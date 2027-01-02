@@ -1,0 +1,35 @@
+{
+ "asof": "2027-01-02T03:18:08+00:00",
+ "last_run": {
+  "earnings": {
+   "ok": true,
+   "s": 5
+  },
+  "macro": {
+   "ok": true,
+   "s": 8
+  },
+  "history": {
+   "ok": true,
+   "s": 827
+  },
+  "sec": {
+   "ok": true,
+   "s": 15
+  },
+  "news": {
+   "ok": true,
+   "s": 16
+  },
+  "info": {
+   "ok": true,
+   "s": 244
+  },
+  "compose": {
+   "ok": true,
+   "s": 7
+  }
+ },
+ "minutes": 19.0,
+ "hy": 2026
+}
