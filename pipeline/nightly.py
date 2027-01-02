@@ -396,9 +396,10 @@ def compose(stocks, etfs, yq=None, fx=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
-    ap.add_argument("--hist-full", type=int, default=2500, help="symbols given a full-history refresh")
+    ap.add_argument("--hist-full", type=int, default=800, help="symbols given a full-history refresh")
     ap.add_argument("--info-budget", type=int, default=2100, help="seconds for Yahoo details")
     ap.add_argument("--sec-budget", type=int, default=1500, help="seconds for SEC fundamentals")
+    ap.add_argument("--sec-rotation", type=int, default=250, help="oldest SEC records re-checked regardless of filings")
     ap.add_argument("--sec-syms", default="", help="debug: run the SEC step for just these symbols")
     ap.add_argument("--news-top", type=int, default=1200, help="largest N stocks get fresh headlines")
     a = ap.parse_args()
@@ -432,16 +433,16 @@ def main():
     steps = [
         ("earnings", lambda: recent.extend(build_earnings() or [])),
         ("macro", build_macro),
-        ("history", lambda: history.run(stocks, etfs, full_budget=a.hist_full)),
+        ("history", lambda: history.run(stocks, etfs, full_budget=a.hist_full, live=yq)),
         # SEC (data.sec.gov) runs between the two Yahoo-heavy steps: right after the history step
         # Yahoo rate-limits hard, and the per-company lookups used to spend most of their budget
         # in one-minute pauses.
         ("sec", lambda: sec.run(sorted(((s, q["m"]) for s, q in stocks.items() if q["common"] and (q["m"] or 0) > 0),
-                                       key=lambda x: -x[1]), recent, budget_s=a.sec_budget,
+                                       key=lambda x: -x[1]), recent, budget_s=a.sec_budget, rotation=a.sec_rotation,
                                 only_syms=[x for x in a.sec_syms.split(",") if x] or None)),
         ("news", lambda: yinfo.news([s for s, _ in sorted(((s, q["m"] or 0) for s, q in stocks.items() if q["common"]),
                                                           key=lambda x: -x[1])[:a.news_top]])),
-        ("info", lambda: yinfo.run(stocks, etfs, budget_s=a.info_budget)),
+        ("info", lambda: yinfo.run(stocks, etfs, budget_s=a.info_budget, live=yq)),
         ("compose", lambda: compose(stocks, etfs, yq, fx)),
     ]
     status = {}

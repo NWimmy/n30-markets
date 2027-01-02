@@ -21,7 +21,8 @@ import logging
 import math
 import time
 import warnings
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -33,6 +34,7 @@ from common import OUT_DATA, iso_now, log, today_et, read_json, rnd, safe_name, 
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
+ET = ZoneInfo("America/New_York")
 DAILY_YEARS = 3
 CHUNK = 100
 PAUSE = 2.0
@@ -125,6 +127,9 @@ def save_full(sym, df):
     save_daily(sym, daily)
     wk = df["Close"].resample("W-FRI").last().dropna()
     write_json(hdir(sym) / "w.json", {"t": [ymd(t) for t in wk.index], "c": [pr(x) for x in wk]})
+    if sym.startswith("^"):  # indexes: a short weekly file for pages that only need 10 years
+        wr = wk[wk.index >= wk.index[-1] - pd.Timedelta(days=11 * 366)] if len(wk) else wk
+        write_json(hdir(sym) / "w_recent.json", {"t": [ymd(t) for t in wr.index], "c": [pr(x) for x in wr]})
     ev = {"div": [], "spl": []}
     if "Dividends" in df:
         d = df["Dividends"][df["Dividends"] > 0]
@@ -145,7 +150,50 @@ def universe_for_history(stocks, etfs):
     return list(dict.fromkeys(syms))
 
 
-def run(stocks, etfs, *, full_budget=2000, quick=True):
+def _session_dates():
+    """Trading dates from the S&P 500's stored daily history (refreshed first every night)."""
+    d = load_daily("^GSPC")
+    return [] if d is None else [t.date() for t in d.index]
+
+
+def append_closes(syms, state, live):
+    """Append tonight's close from the batch quotes (`live`, already fetched for the whole market)
+    to each symbol's stored history: no per-symbol download. Returns the symbols that still need
+    one -- a gap of more than one session, or no usable quote.
+
+    A split shows up as Yahoo's previous close (already split-adjusted) disagreeing with our stored
+    close for that day; the symbol is then flagged for a full refresh."""
+    sessions = _session_dates()
+    if len(sessions) < 2:
+        return list(syms)
+    today, prev = sessions[-1], sessions[-2]
+    need, n = [], 0
+    for s in syms:
+        q = live.get(s) or {}
+        st_ = state.get(s) or {}
+        last = st_.get("last")
+        if not q.get("p") or not q.get("qts") or not last or q.get("mstate") in ("REGULAR", "PRE"):
+            need.append(s); continue
+        qd = datetime.fromtimestamp(q["qts"], tz=ET).date()
+        last_d = date.fromisoformat(last)
+        if qd <= last_d:  # nothing new (no trade since, or already stored)
+            continue
+        if qd != today or last_d != prev:
+            need.append(s); continue
+        old = load_daily(s)
+        if old is None or not len(old):
+            need.append(s); continue
+        stored_prev = float(old["c"].iloc[-1])
+        if q.get("pv") and stored_prev and abs(stored_prev / q["pv"] - 1) > 0.02:
+            st_["redo"] = True  # split or correction: full refresh next night (tonight's row still added)
+        row = pd.DataFrame({"c": [float(q["p"])], "v": [float(q.get("v") or 0)]}, index=pd.to_datetime([qd]))
+        save_daily(s, pd.concat([old, row]), years=[qd.year])
+        st_["last"] = qd.isoformat(); n += 1
+    log(f"history: appended tonight's close for {n} symbols from batch quotes; {len(need)} need a download")
+    return need
+
+
+def run(stocks, etfs, *, full_budget=800, quick=True, live=None):
     state_path = OUT_DATA / "ref" / "hist_state.json"
     state = (read_json(state_path) or {}).get("s", {})
     syms = universe_for_history(stocks, etfs)
@@ -167,9 +215,12 @@ def run(stocks, etfs, *, full_budget=2000, quick=True):
         got += 1
     log(f"history: full refresh wrote {got}")
 
-    # 2) quick update for everyone else that already has history
+    # 2) quick update for everyone else that already has history: tonight's close from the batch
+    #    quotes; a short download only where that can't work (missed nights, no quote)
     if quick:
         rest = [s for s in syms if s in state and s not in set(queue)]
+        if live:
+            rest = append_closes(rest, state, live)
         n_upd = 0
         for s, df in _download(rest, period="1mo"):
             old = load_daily(s)

@@ -57,11 +57,9 @@ def _records(df, n, cols):
     return out
 
 
-def fetch_one(sym, is_etf):
-    t = yf.Ticker(R.to_yahoo(sym))
-    i = t.info or {}
-    if len(i) < 5:
-        return None
+def _info_fields(sym, i, is_etf):
+    """The core record from Yahoo's quoteSummary (profile, valuation, margins, ownership, short
+    interest, targets; fund facts for ETFs)."""
     g = i.get
     rec = {
         "asof": today_et().isoformat(), "s": sym, "qt": g("quoteType"),
@@ -97,58 +95,111 @@ def fetch_one(sym, is_etf):
             "r3y": pct(g("threeYearAverageReturn")), "r5y": pct(g("fiveYearAverageReturn")),
             "incept": ts_date(g("fundInceptionDate")),
         })
+    return rec
+
+
+# Each part of a record is its own request and changes at its own pace, so each has its own
+# refresh interval (days) instead of re-fetching everything in one rotation.
+#   info: valuation fields also come nightly from the batch quote, so this is mostly targets,
+#         margins, short interest (published twice a month), ownership %, profile
+#   ins:  insider transactions      hold: institutional holders (13F filings are quarterly)
+#   eps:  past EPS vs estimates -- after each earnings report (see _due), 60-day backstop
+#   fund: ETF holdings / sector and asset weights
+def _intervals(typ, size):
+    if typ == "E":  # size = fund assets
+        big = size >= 1e9
+        return {"info": 7 if big else 14 if size >= 50e6 else 45, "fund": 30 if size >= 50e6 else 90}
+    tier = 0 if size >= 50e9 else 1 if size >= 5e9 else 2  # size = market cap
+    return {"info": (2, 4, 7)[tier], "ins": (7, 7, 14)[tier], "hold": 30, "eps": 60}
+
+
+def _due(parts_state, iv, today, old):
+    """Which parts are due. `parts_state`: {part: last fetched (iso date)}."""
+    due = []
+    for part, days in iv.items():
+        last = parts_state.get(part)
+        if not last or (today - date.fromisoformat(last)).days >= days:
+            due.append(part)
+        elif part == "eps" and (old or {}).get("next_earn"):
+            ne = old["next_earn"]  # a report since the last fetch -> fetch the result
+            if last <= ne < today.isoformat():
+                due.append(part)
+    return due
+
+
+def fetch_parts(sym, is_etf, parts, old):
+    """Fetch only `parts`, merged over the stored record `old`. -> (record, parts fetched) or
+    (None, []) if the core lookup failed."""
+    t = yf.Ticker(R.to_yahoo(sym))
+    rec, got = dict(old or {}), []
+    if "info" in parts:
+        i = t.info or {}
+        if len(i) < 5:
+            return None, []
+        rec.update(_info_fields(sym, i, is_etf)); got.append("info")
+    if not rec.get("s"):
+        rec["s"] = sym
+    if "fund" in parts:
         try:
             fd = t.funds_data
             rec["holdings"] = [[str(idx), str(r.get("Name") or ""), rnd(float(r.get("Holding Percent") or 0) * 100, 2)]
                                for idx, r in fd.top_holdings.head(25).iterrows()]
             rec["sectors_w"] = {k: rnd(v * 100, 1) for k, v in (fd.sector_weightings or {}).items()}
             rec["assets_w"] = {k: rnd(v * 100, 1) for k, v in (fd.asset_classes or {}).items()}
+            got.append("fund")
         except Exception:
             pass
-    else:
-        try:
-            rec["insiders"] = _records(t.insider_transactions, 25, {"Start Date": "d", "Insider": "who", "Position": "pos",
-                                                                  "Text": "txt", "Shares": "sh", "Value": "val"})
-        except Exception:
-            pass
-        try:
-            rec["holders"] = _records(t.institutional_holders, 10, {"Holder": "who", "pctHeld": "pct", "Shares": "sh",
-                                                                  "pctChange": "chg", "Date Reported": "d"})
-        except Exception:
-            pass
-        try:
-            rec["eps_hist"] = _records(t.earnings_dates, 16, {"__index__": "d", "EPS Estimate": "est",
-                                                             "Reported EPS": "act", "Surprise(%)": "sur"})
-        except Exception:
-            pass
-    return clean(rec)
+    for part, key, fn, n, cols in (
+            ("ins", "insiders", lambda: t.insider_transactions, 25,
+             {"Start Date": "d", "Insider": "who", "Position": "pos", "Text": "txt", "Shares": "sh", "Value": "val"}),
+            ("hold", "holders", lambda: t.institutional_holders, 10,
+             {"Holder": "who", "pctHeld": "pct", "Shares": "sh", "pctChange": "chg", "Date Reported": "d"}),
+            ("eps", "eps_hist", lambda: t.earnings_dates, 16,
+             {"__index__": "d", "EPS Estimate": "est", "Reported EPS": "act", "Surprise(%)": "sur"})):
+        if part in parts:
+            try:
+                rec[key] = _records(fn(), n, cols); got.append(part)
+            except Exception:
+                pass  # not marked fresh: retried next night
+    return clean(rec), got
 
 
-def run(stocks, etfs, *, budget_s=1800, workers=3):
-    """Refresh the stalest symbols until the time budget runs out. Large caps refresh more often."""
+def run(stocks, etfs, *, budget_s=1800, workers=3, live=None):
+    """Refresh the parts of each record that are due (see _intervals), most overdue first, until the
+    time budget runs out. `live`: tonight's batch quotes (fund assets for ETF tiers)."""
     state_path = OUT_DATA / "ref" / "info_state.json"
     state = (read_json(state_path) or {}).get("s", {})
+    live = live or {}
     cand = {s: ("S", q["m"] or 0) for s, q in stocks.items() if q["common"] and (q["m"] or 0) >= 50e6}
     for s in etfs:
         if s not in cand:
-            cand[s] = ("E", 0)
+            cand[s] = ("E", (live.get(s) or {}).get("aum") or 0)
     today = today_et()
+    # state was {sym: date} (everything fetched together); now {sym: {part: date}}
+    state = {s: (v if isinstance(v, dict) else {p: v for p in ("info", "ins", "hold", "eps", "fund")})
+             for s, v in state.items()}
 
-    def priority(s):
-        last = state.get(s)
-        age = (today - date.fromisoformat(last)).days if last else 9999
-        typ, cap = cand[s]
-        # large caps want fresher data: treat a 1-day-old $200B name like a 4-day-old small cap
-        weight = 4 if cap >= 50e9 else 2 if cap >= 5e9 else 1
-        return -(age * weight + cap / 1e15)
-    queue = sorted(cand, key=priority)
-    queue = [s for s in queue if state.get(s) != today.isoformat()]
-    log(f"info: {len(cand)} candidates, {len(queue)} due; budget {budget_s}s")
+    plan = {}
+    for s, (typ, size) in cand.items():
+        old = None
+        ps = state.get(s, {})
+        iv = _intervals(typ, size)
+        if "eps" in iv and ps.get("eps"):
+            old = read_json(OUT_DATA / "i" / f"{safe_name(s)}.json")
+        due = _due(ps, iv, today, old)
+        if due:
+            last = min((ps.get(p) for p in due), key=lambda x: x or "")
+            over = (today - date.fromisoformat(last)).days / iv[due[0]] if last else 9999
+            plan[s] = (due, over + size / 1e15)
+    queue = sorted(plan, key=lambda s: -plan[s][1])
+    n_req = sum(len(plan[s][0]) for s in queue)
+    log(f"info: {len(cand)} candidates, {len(queue)} with parts due ({n_req} requests); budget {budget_s}s")
     t0 = time.time(); done = fails = 0
 
     def work(s):
         try:
-            return s, fetch_one(s, cand[s][0] == "E")
+            old = read_json(OUT_DATA / "i" / f"{safe_name(s)}.json")
+            return s, fetch_parts(s, cand[s][0] == "E", plan[s][0], old)
         except Exception as e:
             return s, e
 
@@ -160,10 +211,11 @@ def run(stocks, etfs, *, budget_s=1800, workers=3):
                 break
             batch = queue[i:i + workers * 4]; i += len(batch)
             limited = False
-            for s, rec in ex.map(work, batch):
-                if isinstance(rec, dict):
+            for s, res in ex.map(work, batch):
+                rec, got = res if isinstance(res, tuple) else (res, [])
+                if isinstance(rec, dict) and got:
                     write_json(OUT_DATA / "i" / f"{safe_name(s)}.json", rec)
-                    state[s] = today.isoformat(); done += 1
+                    state.setdefault(s, {}).update({p: today.isoformat() for p in got}); done += 1
                 else:
                     fails += 1
                     limited |= isinstance(rec, Exception) and "Rate" in str(rec)
@@ -175,7 +227,7 @@ def run(stocks, etfs, *, budget_s=1800, workers=3):
             if done and done % 500 < workers * 4:
                 log(f"  info: {done} done, {fails} failed, {int(time.time() - t0)}s")
     write_json(state_path, {"asof": iso_now(), "s": state})
-    log(f"info: refreshed {done}, failed {fails}")
+    log(f"info: refreshed {done}, failed {fails}, {len(queue) - done} still due")
 
 
 # ------------------------------------------------------------------ news

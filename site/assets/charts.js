@@ -256,14 +256,15 @@
   // ------------------------------------------------------------------ history loading
   const ymdToMs = (n) => Date.UTC(Math.floor(n / 10000), Math.floor((n % 10000) / 100) - 1, n % 100);
   /** Loads daily (3y) + weekly (all) history. Returns {daily:{t,c,v}, weekly:{t,c}, ev}. */
-  async function loadHistory(sym) {
+  /** opts.weekly: weekly file name (default w.json; indexes also have w_recent.json, ~11 years). */
+  async function loadHistory(sym, opts = {}) {
     const k = N.fkey(sym), base = `h/${k}/`;
     // Latest year with daily files, published by the nightly build (ref/status.json "hy"); the calendar
     // year is only a fallback -- it's wrong between New Year's Day and the year's first session.
     const st = await N.data("ref/status.json").catch(() => null);
     const yr = (st && st.hy) || new Date().getFullYear();
     const files = [yr - 2, yr - 1, yr].map((y) => N.data(base + `d${y}.json`).catch(() => null));
-    const [d0, d1, d2, w, ev] = await Promise.all([...files, N.data(base + "w.json").catch(() => null), N.data(base + "ev.json").catch(() => null)]);
+    const [d0, d1, d2, w, ev] = await Promise.all([...files, (opts.weekly ? N.data(base + opts.weekly).catch(() => N.data(base + "w.json")) : N.data(base + "w.json")).catch(() => null), N.data(base + "ev.json").catch(() => null)]);
     const daily = { t: [], c: [], v: [] };
     for (const d of [d0, d1, d2]) if (d) { daily.t.push(...d.t.map(ymdToMs)); daily.c.push(...d.c); daily.v.push(...d.v); }
     const weekly = w ? { t: w.t.map(ymdToMs), c: w.c } : { t: [], c: [] };

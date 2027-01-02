@@ -40,7 +40,7 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
           cd pipeline
-          if [ "$(date -u +%u)" = "6" ]; then BUDGET="--info-budget 7200 --sec-budget 5400 --hist-full 6000"; else BUDGET=""; fi
+          if [ "$(date -u +%u)" = "6" ]; then BUDGET="--info-budget 7200 --sec-budget 5400 --hist-full 6000 --sec-rotation 2000"; else BUDGET=""; fi
           ONLY="${{ github.event.inputs.only }}"
           SECSYMS="${{ github.event.inputs.sec_syms }}"
           python nightly.py ${ONLY:+--only $ONLY} ${SECSYMS:+--sec-syms $SECSYMS} $BUDGET

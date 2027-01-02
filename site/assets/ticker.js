@@ -17,7 +17,7 @@
   const want = (key) => sP.then((S) => (!S || !S.has || S.has[key] ? opt(N.data(`${key}/${k}.json`)) : null));
   const [quotes, S, I, F, NW, H, SPX, snap] = await Promise.all([
     N.liveQuote(sym), sP, want("i"), want("f"), want("n"),
-    opt(C.loadHistory(sym)), opt(C.loadHistory("^GSPC")), opt(N.live("snapshot.json")),
+    opt(C.loadHistory(sym)), opt(C.loadHistory("^GSPC", { weekly: "w_recent.json" })), opt(N.live("snapshot.json")),
   ]);
   const q = quotes && quotes.q;
   const row = (S && S.row) || {};
@@ -91,6 +91,12 @@
       }
       const up = r.c[r.c.length - 1] >= r.c[0];
       if (vsSpx && SPX) {
+        // The S&P 500 loads with ~11 years of weekly history (enough for every range but Max);
+        // fetch the full record the first time Max is compared.
+        if (range === "Max" && !SPX.full) {
+          SPX.full = true;
+          N.data("h/_GSPC/w.json").then((w) => { SPX.weekly = { t: w.t.map(SPX.ymdToMs), c: w.c }; draw(); }).catch(() => {});
+        }
         const sp = C.sliceRange(SPX, range);
         const idx = (c) => { const b = c.find((x) => x); return c.map((x) => (x ? (x / b - 1) * 100 : null)); };
         C.timeChart(box, [

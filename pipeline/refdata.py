@@ -244,6 +244,9 @@ _EXTENDED_FIELDS = {
     "epsForward": "feps", "bookValue": "bvps", "dividendRate": "dps", "dividendYield": "dy",
     "sharesOutstanding": "shares", "earningsTimestampStart": "next_earn_ts",
     "financialCurrency": "fcur",  # currency the company reports in (USD for most; JPY for Toyota...)
+    # for appending tonight's close to the stored history without re-downloading it
+    "regularMarketTime": "qts", "regularMarketPreviousClose": "pv", "marketState": "mstate",
+    "netAssets": "aum",  # ETFs
 }
 
 

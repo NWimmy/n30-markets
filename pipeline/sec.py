@@ -509,6 +509,35 @@ def moat_scorecard(a, r):
     return {"score": score, "label": label, "pts": total, "max": 2 * len(parts), "parts": parts}
 
 
+# Filings that change a company's XBRL financial data (companyfacts).
+FINANCIAL_FORMS = {"10-K", "10-Q", "20-F", "40-F", "10-KT", "10-QT", "10-K/A", "10-Q/A", "20-F/A", "40-F/A", "6-K"}
+INDEX_URL = "https://www.sec.gov/Archives/edgar/daily-index/{y}/QTR{q}/master.{d}.idx"
+
+
+def recent_filers(since, until):
+    """{cik: latest filing date} for financial filings between `since` (exclusive) and `until`
+    (inclusive), from EDGAR's daily master index: one small file per business day, instead of
+    re-downloading every company's full financial record every night."""
+    out, d, days = {}, since + timedelta(days=1), 0
+    while d <= until:
+        if d.weekday() < 5:
+            try:
+                txt = get(INDEX_URL.format(y=d.year, q=(d.month - 1) // 3 + 1, d=d.strftime("%Y%m%d")),
+                          headers=HEAD, retries=1, timeout=30).text
+                days += 1
+                for line in txt.splitlines():
+                    parts = line.split("|")
+                    if len(parts) == 5 and parts[0].isdigit() and parts[2] in FINANCIAL_FORMS:
+                        out[int(parts[0])] = max(out.get(int(parts[0]), ""), d.isoformat())
+            except Exception as e:  # holidays have no index (404)
+                if "404" not in str(e):
+                    log(f"sec: index {d} failed: {str(e)[:80]}")
+            time.sleep(0.15)
+        d += timedelta(days=1)
+    log(f"sec: daily index {since + timedelta(days=1)}..{until}: {days} days, {len(out)} companies filed")
+    return out
+
+
 def _why_empty(facts):
     """One-line explanation of why build() produced nothing, for the log."""
     A, _, _, cur, _ = extract(facts)
@@ -527,7 +556,7 @@ def _why_empty(facts):
     return out
 
 
-def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=None):
+def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=None, rotation=250):
     """symbols_by_cap: list of (symbol, market cap) for common stocks. only_syms: debug a few symbols."""
     if "@" not in SEC_UA:
         log("sec: SEC_USER_AGENT (with a contact email) not set -> skipping SEC fundamentals")
@@ -536,18 +565,24 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=
     if not m:
         return
     state_path = OUT_DATA / "ref" / "sec_state.json"
-    state = (read_json(state_path) or {}).get("s", {})
+    saved = read_json(state_path) or {}
+    state = saved.get("s", {})
     today = today_et()
-    recent = set(recent_reporters)
     cands = [(s, cap) for s, cap in symbols_by_cap if s in m]
+    cap_of = dict(cands)
 
-    def prio(item):
-        s, cap = item
-        last = state.get(s)
-        age = (today - date.fromisoformat(last)).days if last else 9999
-        boost = 60 if s in recent and age >= 1 else 0
-        return -(age + boost + (cap or 0) / 1e13)
-    queue = [s for s, _ in sorted(cands, key=prio) if state.get(s) != today.isoformat()]
+    # Refresh only what can have changed: companies that filed a 10-K/10-Q/20-F/... since the last
+    # run (EDGAR daily index), companies never fetched, plus a small rotation of the oldest records
+    # as a safety net (~3 weeks for the whole market; the Saturday run's bigger budget does more).
+    idx_through = date.fromisoformat(saved["idx"]) if saved.get("idx") else today - timedelta(days=3)
+    filed = recent_filers(idx_through, today)
+    fresh = [s for s, _ in cands if m[s] in filed and (state.get(s) or "") <= filed[m[s]]]
+    never = [s for s, _ in cands if s not in state]
+    oldest = sorted((s for s, _ in cands if s in state), key=lambda s: (state[s], -(cap_of[s] or 0)))
+    by_cap = lambda xs: sorted(xs, key=lambda s: -(cap_of[s] or 0))
+    queue = list(dict.fromkeys(by_cap(fresh) + by_cap(never) + oldest[:rotation]))
+    queue = [s for s in queue if state.get(s) != today.isoformat()]
+    log(f"sec: {len(fresh)} filed since {idx_through}, {len(never)} never fetched, rotation {rotation}")
     if only_syms:
         queue = [s for s in only_syms if s in m]
         log(f"sec: debug run for {queue} (unmapped: {[s for s in only_syms if s not in m]})")
@@ -584,5 +619,8 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=
         time.sleep(max(0, 1 / rps - (time.time() - ts)))
         if done and done % 250 == 0:
             log(f"  sec: {done} done, {fails} failed, {int(time.time() - t0)}s")
-    write_json(state_path, {"asof": iso_now(), "s": state})
+    # the index is "done through today" only if the queue finished; otherwise re-read it next time
+    finished = not only_syms and time.time() - t0 <= budget_s
+    write_json(state_path, {"asof": iso_now(), "s": state,
+                            "idx": today.isoformat() if finished else saved.get("idx")})
     log(f"sec: refreshed {done}, failed {fails}; no usable data for {len(empty)}: {empty[:40]}")
