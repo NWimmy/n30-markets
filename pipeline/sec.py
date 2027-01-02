@@ -493,7 +493,17 @@ def _why_empty(facts):
     A, _, _, cur, _ = extract(facts)
     taxes = {t: len(v) for t, v in facts.items()}
     last = {k: max(A[k]) for k in ("rev", "ni") if A.get(k)}
-    return f"taxonomies={taxes} cur={cur} annual={sorted(A)[:12]} latest={last}"
+    out = f"taxonomies={taxes} cur={cur} annual={sorted(A)[:12]} latest={last}"
+    for tax, cs in facts.items():  # a peek at the raw rows
+        if tax == "dei":
+            continue
+        name = "Revenues" if "Revenues" in cs else "NetIncomeLoss" if "NetIncomeLoss" in cs else next(iter(cs), None)
+        if name:
+            units = cs[name].get("units", {})
+            u = next(iter(units), None)
+            rows = units.get(u, []) if u else []
+            out += f" | {tax}: concepts={list(cs)[:8]} {name}[{u}] n={len(rows)} last3={rows[-3:]}"
+    return out
 
 
 def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=None):
@@ -542,6 +552,8 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=
             fails += 1; failed.append(s)
             if only_syms or len(failed) <= 15:
                 log(f"sec: {s} failed: {str(e)[:160]}")
+                if only_syms:
+                    import traceback; traceback.print_exc()
             if "403" in str(e) or "429" in str(e):
                 log("sec: blocked/throttled, stopping:", str(e)[:100]); break
         time.sleep(max(0, 1 / rps - (time.time() - ts)))
