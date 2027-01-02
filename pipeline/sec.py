@@ -66,6 +66,27 @@ INSTANT = {
 }
 SHARES_DEI = ["EntityCommonStockSharesOutstanding"]
 
+# Companies that moved to a new SEC registrant (usually a new holding company) in 2026: SEC's ticker
+# list points at the new CIK, whose filings start with the move, so the history is merged in from
+# the predecessor. The nightly log lists companies that produce no data ("no usable data for").
+PREDECESSOR_CIKS = {
+    "XOM": [34088],     # Exxon Mobil Corp -> new holding company (CIK 2115436)
+    "SYY": [96021],     # Sysco Corp -> new holding company (CIK 2134688)
+    "BN": [1001085],    # Brookfield Corp -> new registrant (CIK 2161815)
+}
+
+
+def merge_facts(new, old):
+    """Add the predecessor's XBRL rows (`old`) under the successor's (`new`), in place. Where both
+    report the same period, extraction keeps the latest filing, i.e. the successor's."""
+    for tax, concepts in old.items():
+        dst = new.setdefault(tax, {})
+        for name, c in concepts.items():
+            units = dst.setdefault(name, {"units": {}}).setdefault("units", {})
+            for u, rows in c.get("units", {}).items():
+                units[u] = rows + units.get(u, [])
+    return new
+
 
 
 def cik_map():
@@ -476,7 +497,7 @@ def moat_scorecard(a, r):
         add("Balance sheet strength", 2 if nd[-1] <= 1 else 1 if nd[-1] <= 3 else 0, f"net debt / EBITDA {nd[-1]:.1f}x")
     else:
         add("Balance sheet strength", 0, "n/a")
-    sh = _vals(a.get("dilshares") or a.get("shares"), 6)
+    sh = [x for x in _vals(a.get("dilshares") or a.get("shares"), 6) if x]  # a 0 is a filing error
     if len(sh) >= 4:
         ch = (sh[-1] / sh[0] - 1) * 100
         add("Share count discipline", 2 if ch <= 0 else 1 if ch <= 5 else 0, f"{ch:+.1f}% over {len(sh) - 1} yrs")
@@ -539,6 +560,10 @@ def run(symbols_by_cap, recent_reporters=(), *, budget_s=1500, rps=8, only_syms=
         ts = time.time()
         try:
             facts = get_json(FACTS_URL.format(m[s]), headers=HEAD, retries=2, timeout=60).get("facts", {})
+            for old_cik in PREDECESSOR_CIKS.get(s, []):
+                if old_cik != m[s]:
+                    time.sleep(1 / rps)
+                    merge_facts(facts, get_json(FACTS_URL.format(old_cik), headers=HEAD, retries=2, timeout=60).get("facts", {}))
             ev = read_json(OUT_DATA / "h" / safe_name(s) / "ev.json") or {}
             rec = build(facts, m[s], ev.get("spl"))
             if rec:
